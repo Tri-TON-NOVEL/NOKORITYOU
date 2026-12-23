@@ -159,7 +159,7 @@ public partial class MainWindow : Window
         DoneBox.Header = $"完了 {done.Count}件";
 
         var known = store.Auth.Account.Email != "";
-        StatusText.Text = login is not null ? "開いたページで「Googleでログイン」を押してください" : store.State switch
+        StatusText.Text = login is not null ? "ブラウザーでGoogleにログインしてください" : store.State switch
         {
             SyncState.Unconfigured => "このPCだけに保存しています。「設定」からGoogleと連携できます",
             SyncState.LoginRequired => known ? "Googleへの再接続が必要です" : "このPCだけに保存しています",

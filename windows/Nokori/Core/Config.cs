@@ -8,19 +8,20 @@ using System.Text.RegularExpressions;
 namespace Nokori.Core;
 
 /// <summary>接続先と保存場所。--dummy を付けた時だけ、このPC内のダミーへ切り替える</summary>
-public sealed record Endpoints(string LoginPage, string Api, string Upload)
+public sealed record Endpoints(string Login, string Token, string Api, string Upload)
 {
     public static readonly Endpoints Google = new(
-        "https://tri-ton-novel.github.io/NOKORITYOU/windows.html",
+        "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
         "https://www.googleapis.com/drive/v3", "https://www.googleapis.com/upload/drive/v3");
 
     const string D = "http://localhost:5179/__dummy";
-    public static readonly Endpoints Dummy = new("http://localhost:5179/windows.html", $"{D}/drive/v3", $"{D}/upload/drive/v3");
+    public static readonly Endpoints Dummy = new($"{D}/auth", $"{D}/token", $"{D}/drive/v3", $"{D}/upload/drive/v3");
 }
 
 public sealed class Credentials
 {
     public string ClientId { get; set; } = "";
+    public string ClientSecret { get; set; } = "";
     public string Email { get; set; } = "";
     // 約1時間有効
     public string AccessToken { get; set; } = "";
@@ -34,18 +35,25 @@ public static partial class ClientFile
 
     public static bool IsClientId(string s) => IdPattern().IsMatch(s);
 
-    /// <summary>貼り付けられたクライアントIDを確かめる。Web 版の「他の端末用のリンク」でもよい</summary>
+    /// <summary>貼り付けられたクライアントIDを確かめる</summary>
     public static string ParseId(string input)
     {
-        var s = input.Trim();
-        var at = s.IndexOf("#client=", StringComparison.Ordinal);
-        if (at >= 0) s = Uri.UnescapeDataString(s[(at + 8)..].Split('&')[0]);
-        s = s.Trim('\'', '"', '「', '」', ' ');
+        var s = Clean(input);
         if (s == "") throw new InvalidDataException("クライアントIDを入力してください。");
         if (s.StartsWith("GOCSPX-")) throw new InvalidDataException("これはクライアント シークレットです。「クライアント ID」のほうを貼り付けてください。");
         if (!IsClientId(s)) throw new InvalidDataException("クライアントIDの形ではないようです。「.apps.googleusercontent.com」で終わる文字列を貼り付けてください。");
         return s;
     }
+
+    public static string ParseSecret(string input)
+    {
+        var s = Clean(input);
+        if (s == "") throw new InvalidDataException("クライアント シークレットを入力してください。");
+        if (IsClientId(s)) throw new InvalidDataException("これはクライアントIDです。「クライアント シークレット」のほうを貼り付けてください。");
+        return s;
+    }
+
+    static string Clean(string s) => s.Trim().Trim('\'', '"', '「', '」', ' ');
 }
 
 /// <summary>端末内の保存。ログイン情報は Windows の機能で暗号化し、このユーザー以外は読めないようにする</summary>

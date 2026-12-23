@@ -2,13 +2,15 @@
 using Nokori.Core;
 using System.Net.Http;
 
-// ブラウザーの代わり: windows.html と同じように、ログインして結果をアプリへ渡す
+// ブラウザーの代わり: ログイン画面を開き、転送をたどって戻り先まで行く。その前に、実際のブラウザーがする余計な接続もする
 static async Task Browse(HttpClient h, string url)
 {
-    var p = System.Web.HttpUtility.ParseQueryString(new Uri(url).Fragment[1..]);
-    var scope = Uri.EscapeDataString("https://www.googleapis.com/auth/drive.appdata");
-    using var res = await h.GetAsync($"http://localhost:5179/__dummy/auth?response_type=token&client_id={p["client"]}&state={p["state"]}&scope={scope}&redirect_uri={Uri.EscapeDataString(Auth.ReceiveUri)}");
-    await h.PostAsync(Auth.ReceiveUri + "result", new StringContent(res.RequestMessage!.RequestUri!.Fragment[1..]));
+    var back = new Uri(System.Web.HttpUtility.ParseQueryString(new Uri(url).Query)["redirect_uri"]!);
+    using var silent = new System.Net.Sockets.TcpClient();
+    await silent.ConnectAsync(back.Host, back.Port);
+    using var icon = h.GetAsync(new Uri(back, "favicon.ico"));
+    using var fake = h.GetAsync(new Uri(back, "?code=x&state=wrong"));
+    using var res = await h.GetAsync(url);
 }
 
 
@@ -20,8 +22,8 @@ if (args.Contains("--seed"))
     var folder = Path.Combine(Path.GetTempPath(), "Nokori-dummy");
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
     var f = new LocalFiles(folder);
-    var au = new Auth(Endpoints.Dummy, f, url => _ = Browse(h, url));
-    au.SetClient("123-abc.apps.googleusercontent.com");
+    var au = new Auth(h, Endpoints.Dummy, f, url => _ = Browse(h, url));
+    au.SetClient("123-abc.apps.googleusercontent.com", "dummy-secret");
     await au.LoginAsync(CancellationToken.None);
     var st = new Store(f, au, new Drive(h, Endpoints.Dummy));
     var t = DateOnly.FromDateTime(DateTime.Now);
@@ -36,22 +38,6 @@ if (args.Contains("--seed"))
     await st.SyncAsync();
     Console.WriteLine($"{st.State} {st.Items.Count}件");
     return 0;
-}
-
-// ログイン用ページとの受け渡しの確認用: 表示した URL をブラウザーで開いてログインすると、結果を表示する
-if (args.Contains("--login"))
-{
-    var tmp = Path.Combine(Path.GetTempPath(), "nokori-login-" + Guid.NewGuid().ToString("N"));
-    try
-    {
-        var x = new Auth(Endpoints.Dummy, new LocalFiles(tmp), Console.WriteLine);
-        x.SetClient("123-abc.apps.googleusercontent.com");
-        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        await x.LoginAsync(limit.Token);
-        Console.WriteLine($"ログイン結果: {x.HasLogin}");
-        return 0;
-    }
-    finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
 }
 
 var fail = 0;
@@ -77,8 +63,8 @@ Eq("壊れたデータを空扱いしない", Throws(() => Model.Parse("{\"broke
 Eq("Web版と同じ形式", Model.Serialize(b), "{\"version\":1,\"items\":[{\"id\":\"a\",\"type\":\"schedule\",\"updatedAt\":100,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"done\":false,\"date\":\"2026-12-25\"}]}");
 const string Id = "123-abc.apps.googleusercontent.com";
 Eq("予定の完了を保存する", Model.Parse(Model.Serialize([s with { Done = true }]))[0].Done, true);
-Eq("IDの貼り付け", (ClientFile.ParseId($" {Id} "), ClientFile.ParseId($"https://x.test/#client={Id}")), (Id, Id));
-Eq("シークレットの貼り間違いを検出", Throws(() => ClientFile.ParseId("GOCSPX-abc")), "InvalidDataException");
+Eq("IDの貼り付け", (ClientFile.ParseId($" {Id} "), ClientFile.ParseSecret(" GOCSPX-abc ")), (Id, "GOCSPX-abc"));
+Eq("IDとシークレットの入れ違いを検出", (Throws(() => ClientFile.ParseId("GOCSPX-abc")), Throws(() => ClientFile.ParseSecret(Id))), ("InvalidDataException", "InvalidDataException"));
 
 // 時刻と出社日（期待値は Web 版の test.js と同じ）
 Item One(string extra) => Model.Parse($"{{\"version\":1,\"items\":[{{\"id\":\"a\",\"type\":\"schedule\",\"updatedAt\":1,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"done\":false,{extra}}}]}}")[0];
@@ -113,12 +99,12 @@ Store Open(string name)
 {
     var files = new LocalFiles(Path.Combine(root, name));
     // ブラウザーの代わりに、転送をたどって戻り先まで開く
-    var auth = new Auth(Endpoints.Dummy, files, url => { opened++; _ = Browse(http, url); });
+    var auth = new Auth(http, Endpoints.Dummy, files, url => { opened++; _ = Browse(http, url); });
     return new Store(files, auth, new Drive(http, Endpoints.Dummy));
 }
 async Task Login(Store x)
 {
-    x.Auth.SetClient(Id);
+    x.Auth.SetClient(Id, "dummy-secret");
     using var cts = new CancellationTokenSource(10000);
     await x.Auth.LoginAsync(cts.Token);
     await x.SyncAsync();
@@ -128,6 +114,9 @@ try
     var a = Open("pc");
     await a.SyncAsync();
     Eq("未設定", a.State, SyncState.Unconfigured);
+    a.Auth.SetClient(Id, "");
+    await a.SyncAsync();
+    Eq("以前の方式のIDだけなら未設定", a.State, SyncState.Unconfigured);
     a.Put(s with { Title = "ログイン前" });
     await Login(a);
     Eq("ログインと初回保存", (a.State, a.IsDirty, (await Dump()).Contains("ログイン前")), (SyncState.Saved, false, true));
@@ -152,7 +141,7 @@ try
     Eq("再接続で保存", (c.State, c.IsDirty, (await Dump()).Contains("切れた後")), (SyncState.Saved, false, true));
     c.Logout();
     Eq("ログアウト", (c.Items.Count, c.State), (0, SyncState.LoginRequired));
-    Eq("ログイン情報は平文で残らない", Directory.GetFiles(root, "account.bin", SearchOption.AllDirectories).Any(f => File.ReadAllText(f).Contains(Id)), false);
+    Eq("ログイン情報は平文で残らない", Directory.GetFiles(root, "account.bin", SearchOption.AllDirectories).Any(f => File.ReadAllText(f) is var x && (x.Contains(Id) || x.Contains("dummy-secret"))), false);
 }
 finally { Directory.Delete(root, true); }
 Console.WriteLine(fail == 0 ? "すべて成功" : $"{fail}件失敗");

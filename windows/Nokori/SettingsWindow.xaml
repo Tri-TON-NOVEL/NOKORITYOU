@@ -3,9 +3,11 @@
         Style="{StaticResource Window}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
   <StackPanel Margin="24,16,24,24">
     <TextBlock Text="Googleとの連携" Style="{StaticResource H2}"/>
-    <Label Target="{Binding ElementName=IdBox}" Content="クライアントID" Padding="0,14,0,4"/>
+    <Label Target="{Binding ElementName=IdBox}" Content="デスクトップ クライアントID" Padding="0,14,0,4"/>
     <TextBox x:Name="IdBox"/>
-    <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="Web版や英語学習アプリと同じIDを使えます。"/>
+    <Label Target="{Binding ElementName=SecretBox}" Content="クライアント シークレット" Padding="0,14,0,4"/>
+    <PasswordBox x:Name="SecretBox"/>
+    <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" TextWrapping="Wrap" Text="Web版のIDと同じGoogle Cloudプロジェクトで作った「デスクトップ アプリ」のものを入れます。プロジェクトが違うと、Web版のデータは見えません。"/>
     <TextBlock x:Name="ErrorText" Foreground="{DynamicResource SystemFillColorCriticalBrush}" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
     <DockPanel Margin="0,20,0,0" LastChildFill="False">
       <Button DockPanel.Dock="Right" Content="保存してログイン" IsDefault="True" Style="{StaticResource Accent}" Margin="8,0,0,0" Click="Save_Click"/>

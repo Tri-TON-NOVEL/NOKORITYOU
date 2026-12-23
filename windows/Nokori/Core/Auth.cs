@@ -1,7 +1,11 @@
 using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Nokori.Core;
 
@@ -9,25 +13,24 @@ public sealed class LoginRequiredException(string message) : Exception(message);
 public sealed class LoginFailedException(string message) : Exception(message);
 
 /// <summary>
-/// ブラウザーで Web 版のログイン用ページ（windows.html）を開き、約1時間有効の許可をこのPC内で受け取る。
-/// Web 版と同じ場所からログインするので、Google Cloud への追加の登録は要らない。
+/// IdeaMemo の Windows 版と同じ方式。ブラウザーで Google のログイン画面を直接開き、
+/// このPC内の空いている番号で結果を受け取って、約1時間有効の許可に交換する。
 /// </summary>
-public sealed class Auth(Endpoints ep, LocalFiles files, Action<string> openBrowser)
+public sealed class Auth(HttpClient http, Endpoints ep, LocalFiles files, Action<string> openBrowser)
 {
-    public const string ReceiveUri = "http://localhost:53178/"; // windows.js の APP と同じにする
     const string Scope = "https://www.googleapis.com/auth/drive.appdata"; // アプリ専用領域だけ
 
     public Credentials Account { get; private set; } = files.LoadCredentials();
 
-    public bool IsConfigured => Account.ClientId != "";
+    public bool IsConfigured => Account.ClientId != "" && Account.ClientSecret != "";
     public bool HasLogin => Account.AccessToken != "" && DateTime.UtcNow < Account.ExpiresAt;
 
     public void Save() => files.SaveCredentials(Account);
 
-    public void SetClient(string id)
+    public void SetClient(string id, string secret)
     {
         if (id != Account.ClientId) Account.AccessToken = "";
-        Account.ClientId = id;
+        (Account.ClientId, Account.ClientSecret) = (id, secret);
         Save();
     }
 
@@ -45,71 +48,70 @@ public sealed class Auth(Endpoints ep, LocalFiles files, Action<string> openBrow
 
     public string GetAccessToken() => HasLogin ? Account.AccessToken : throw new LoginRequiredException("ログインが必要です");
 
+    static string Random() => Base64Url(RandomNumberGenerator.GetBytes(32));
+    static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     public async Task LoginAsync(CancellationToken ct)
     {
-        var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        using var listener = new HttpListener();
-        listener.Prefixes.Add(ReceiveUri);
-        try { listener.Start(); }
-        catch (HttpListenerException) { throw new LoginFailedException("ログイン結果の受け取り口（53178番）を別のプログラムが使っています。"); }
-        using var stop = ct.Register(listener.Abort);
-        // # より後ろはサーバーへ送られない
-        openBrowser($"{ep.LoginPage}#client={Uri.EscapeDataString(Account.ClientId)}&state={state}");
+        var (verifier, state) = (Random(), Random());
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var redirect = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/";
+        openBrowser($"{ep.Login}?response_type=code&scope={Uri.EscapeDataString(Scope)}&client_id={Uri.EscapeDataString(Account.ClientId)}"
+            + $"&redirect_uri={Uri.EscapeDataString(redirect)}&state={state}&code_challenge_method=S256"
+            + $"&code_challenge={Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)))}");
+        var code = await ReceiveAsync(listener, state, ct);
 
-        var r = await ReceiveAsync(listener, state, ct);
-        if (!r.GetValueOrDefault("scope", "").Split(' ').Contains(Scope) || r.GetValueOrDefault("access_token", "") == ""
-            || !double.TryParse(r.GetValueOrDefault("expires_in"), System.Globalization.CultureInfo.InvariantCulture, out var seconds))
-            throw new LoginFailedException("ログインを確認できませんでした。もう一度お試しください。");
-        Account.AccessToken = r["access_token"];
-        Account.ExpiresAt = DateTime.UtcNow.AddSeconds(seconds - 60);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["code"] = code, ["client_id"] = Account.ClientId, ["client_secret"] = Account.ClientSecret,
+            ["redirect_uri"] = redirect, ["code_verifier"] = verifier, ["grant_type"] = "authorization_code",
+        });
+        using var res = await http.PostAsync(ep.Token, form, ct);
+        JsonNode? r = null;
+        try { r = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct)); }
+        catch (JsonException) { } // 途中の機器が返したページなど
+        if (!res.IsSuccessStatusCode)
+            throw new LoginFailedException((string?)r?["error"] == "invalid_client"
+                ? "クライアントIDとシークレットの組み合わせを確認してください。"
+                : $"Googleの認証情報を確認してください。（{(int)res.StatusCode} {(string?)r?["error"]}）");
+        var token = (string?)r?["access_token"] ?? "";
+        if (token == "") throw new LoginFailedException("ログインを確認できませんでした。もう一度お試しください。");
+        if (!((string?)r!["scope"] ?? "").Split(' ').Contains(Scope))
+            throw new LoginFailedException("Googleドライブへの保存が許可されていません。ログイン画面で許可してください。");
+        Account.AccessToken = token;
+        Account.ExpiresAt = DateTime.UtcNow.AddSeconds(((double?)r["expires_in"] ?? 3600) - 60);
         Save();
     }
 
-    // 結果はURLの # の後ろに付く。ページの中からしか読めないので、受け取って送り直す
-    const string Page = """
-        <!DOCTYPE html><html lang="ja"><meta charset="utf-8"><title>のこり帳</title>
-        <body style="font-family:'Yu Gothic UI',sans-serif;padding:3em"><h1 id="h">ログインを確認しています…</h1><p>このタブを閉じて、のこり帳に戻ってください。</p>
-        <script>
-        const result = location.hash.slice(1) || location.search.slice(1);
-        history.replaceState(null, '', '/');
-        fetch('/result', { method: 'POST', body: result }).then((r) => {
-          const ok = r.ok && !new URLSearchParams(result).has('error');
-          document.getElementById('h').textContent = ok ? 'ログインしました' : 'ログインできませんでした';
-          if (ok) window.close();
-        });
-        </script></body></html>
-        """;
-
-    static async Task<Dictionary<string, string>> ReceiveAsync(HttpListener listener, string state, CancellationToken ct)
+    static async Task<string> ReceiveAsync(TcpListener listener, string state, CancellationToken ct)
     {
         while (true)
         {
-            HttpListenerContext ctx;
-            try { ctx = await listener.GetContextAsync(); }
-            catch (Exception) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
-            var (method, path) = (ctx.Request.HttpMethod, ctx.Request.Url?.AbsolutePath);
-            if (method == "GET" && path == "/")
+            using var connection = await listener.AcceptTcpClientAsync(ct);
+            using var stream = connection.GetStream();
+            // ブラウザーは、何も送らない接続や favicon の要求もしてくる。それらは読み飛ばす
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(3));
+            try
             {
-                ctx.Response.ContentType = "text/html; charset=utf-8";
-                ctx.Response.Headers["Cache-Control"] = "no-store";
-                await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(Page), CancellationToken.None);
-                ctx.Response.Close();
-                continue;
+                using var reader = new StreamReader(stream, leaveOpen: true);
+                var parts = (await reader.ReadLineAsync(limit.Token) ?? "").Split(' ');
+                while (await reader.ReadLineAsync(limit.Token) is { Length: > 0 }) { }
+                var mine = parts is ["GET", var path, ..] && path.StartsWith("/?");
+                var q = System.Web.HttpUtility.ParseQueryString(mine ? parts[1][2..] : "");
+                mine = mine && q["state"] == state;
+                var code = q["code"] ?? "";
+                var body = Encoding.UTF8.GetBytes(!mine ? "" : code != ""
+                    ? "Googleの確認が終わりました。このタブを閉じて、のこり帳に戻ってください。" : "ログインできませんでした。のこり帳に戻ってください。");
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(mine ? "200 OK" : "404 Not Found")}\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                    + $"Cache-Control: no-store\r\nConnection: close\r\nContent-Length: {body.Length}\r\n\r\n"), limit.Token);
+                await stream.WriteAsync(body, limit.Token);
+                if (!mine) continue;
+                return code != "" ? code : throw new LoginFailedException("Googleログインがキャンセルされました。");
             }
-            if (method == "POST" && path == "/result")
-            {
-                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
-                var form = System.Web.HttpUtility.ParseQueryString(await reader.ReadToEndAsync(ct));
-                if (form["state"] == state)
-                {
-                    ctx.Response.StatusCode = 204;
-                    ctx.Response.Close();
-                    return form.AllKeys.OfType<string>().ToDictionary(k => k, k => form[k] ?? "");
-                }
-            }
-            // 他のページからの偽の応答や favicon の要求は受け付けない
-            ctx.Response.StatusCode = 404;
-            ctx.Response.Close();
+            catch (IOException) { }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
         }
     }
 }

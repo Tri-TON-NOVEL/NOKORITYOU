@@ -11,7 +11,8 @@ public partial class SettingsWindow : Window
     {
         this.auth = auth;
         InitializeComponent();
-        IdBox.Text = auth.Account.ClientId;
+        // シークレットがない時に残っているのは、以前の方式で使った Web 用のID。ここでは使えない
+        if (auth.IsConfigured) (IdBox.Text, SecretBox.Password) = (auth.Account.ClientId, auth.Account.ClientSecret);
         Loaded += (_, _) => IdBox.Focus();
     }
 
@@ -19,7 +20,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            auth.SetClient(ClientFile.ParseId(IdBox.Text));
+            auth.SetClient(ClientFile.ParseId(IdBox.Text), ClientFile.ParseSecret(SecretBox.Password));
             DialogResult = true;
         }
         catch (InvalidDataException ex)

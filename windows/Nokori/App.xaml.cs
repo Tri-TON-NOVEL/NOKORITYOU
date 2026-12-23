@@ -29,9 +29,9 @@ public partial class App : Application
             ? Path.Combine(Path.GetTempPath(), "Nokori-dummy")
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nokori");
         var ep = dummy ? Endpoints.Dummy : Endpoints.Google;
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
         var files = new LocalFiles(dir);
-        var auth = new Auth(ep, files, OpenUrl);
+        var auth = new Auth(http, ep, files, OpenUrl);
         new MainWindow(new Store(files, auth, new Drive(http, ep))).Show();
     }
 
