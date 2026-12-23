@@ -1,15 +1,15 @@
-// Google ログイン（ページ遷移方式）。ポップアップを使わないので、
-// スマホやインストール済みアプリでも起動時に自動で再接続できる。
+// Google ログイン（Google 公式の部品を使うポップアップ方式）。
+// Google Cloud 側は「承認済みの JavaScript 生成元」だけでよく、アプリごとの戻り先 URL の登録は要らない。
 import { GOOGLE_CLIENT_ID } from '../config.js';
 
 // アプリ専用の隠し領域だけを読み書きできる権限。通常のドライブのファイルには触れない
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-const K = { client: 'nokori.clientId', token: 'nokori.token', state: 'nokori.oauthState', email: 'nokori.email', tried: 'nokori.silentTried' };
+const GSI = 'https://accounts.google.com/gsi/client';
+const K = { client: 'nokori.clientId', token: 'nokori.token', email: 'nokori.email' };
 
 /** 設定画面で登録したIDを優先し、なければ config.js の値を使う */
 export const getClientId = () => localStorage.getItem(K.client) || GOOGLE_CLIENT_ID.trim();
 export const isConfigured = () => getClientId() !== '';
-export const redirectUri = () => new URL('./', location.href).href.split(/[?#]/)[0];
 
 export function setClientId(id) {
   if (id === getClientId()) return;
@@ -34,45 +34,47 @@ export function forgetAccount() {
   localStorage.removeItem(K.email);
 }
 
-/** Google から戻ってきた直後の処理。{ ok } / { error } / null（通常の起動） */
-export function handleRedirect() {
-  const p = new URLSearchParams(location.hash.slice(1));
-  if (!p.has('state')) return null;
-  history.replaceState(null, '', location.pathname + location.search);
-  const expected = localStorage.getItem(K.state);
-  localStorage.removeItem(K.state);
-  if (!expected || p.get('state') !== expected) return { error: 'state_mismatch' };
-  if (p.has('error')) return { error: p.get('error') };
-  if (!(p.get('scope') || '').split(' ').includes(SCOPE)) return { error: 'scope_denied' };
-  localStorage.setItem(K.token, JSON.stringify({
-    value: p.get('access_token'),
-    expiresAt: Date.now() + Number(p.get('expires_in')) * 1000,
-  }));
-  sessionStorage.removeItem(K.tried);
-  return { ok: true };
-}
-
-function go(prompt) {
-  const state = crypto.randomUUID();
-  localStorage.setItem(K.state, state);
-  const q = new URLSearchParams({
-    client_id: getClientId(),
-    redirect_uri: redirectUri(),
-    response_type: 'token',
-    scope: SCOPE,
-    state,
-    prompt,
+let loading = null;
+/** Google の部品を読み込む。押した直後にログイン画面を出せるよう、起動時に呼んでおく */
+export function prepare() {
+  loading ??= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = GSI;
+    s.onload = resolve;
+    s.onerror = () => {
+      s.remove();
+      loading = null; // 次に押した時に読み込み直す
+      reject(new Error('Googleに接続できませんでした。ネット接続を確認して、もう一度お試しください。'));
+    };
+    document.head.append(s);
   });
-  if (prompt === 'none' && getEmail()) q.set('login_hint', getEmail());
-  location.replace(`https://accounts.google.com/o/oauth2/v2/auth?${q}`);
+  return loading;
 }
 
-export const login = () => go('select_account');
+const FAILED = {
+  popup_failed_to_open: 'ログイン画面を開けませんでした。ブラウザーでポップアップを許可してください。',
+  popup_closed: 'ログインが途中で閉じられました。もう一度お試しください。',
+};
 
-/** 画面操作なしの再接続。失敗時に繰り返さないよう、成功するまで1回だけ試す */
-export function trySilentLogin() {
-  if (!isConfigured() || !getEmail() || sessionStorage.getItem(K.tried)) return false;
-  sessionStorage.setItem(K.tried, '1');
-  go('none');
-  return true;
+/** ログイン画面を出し、約1時間有効の許可を受け取る。ボタンを押した時に呼ぶ */
+export async function requestToken(clientId, email) {
+  if (!window.google?.accounts?.oauth2) await prepare();
+  return new Promise((resolve, reject) => {
+    window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: SCOPE,
+      include_granted_scopes: false,
+      callback(r) {
+        if (r.error || !r.access_token) reject(new Error(`ログインできませんでした（${r.error || '応答なし'}）。`));
+        else if (!(r.scope || '').split(' ').includes(SCOPE)) reject(new Error('保存の許可がオフになっています。もう一度ログインし、アプリデータへのアクセスを許可してください。'));
+        else resolve(r);
+      },
+      error_callback: (e) => reject(new Error(FAILED[e?.type] || 'ログインできませんでした。もう一度お試しください。')),
+    }).requestAccessToken(email ? { prompt: '', login_hint: email } : { prompt: 'select_account' });
+  });
+}
+
+export async function login() {
+  const r = await requestToken(getClientId(), getEmail());
+  localStorage.setItem(K.token, JSON.stringify({ value: r.access_token, expiresAt: Date.now() + Number(r.expires_in) * 1000 }));
 }

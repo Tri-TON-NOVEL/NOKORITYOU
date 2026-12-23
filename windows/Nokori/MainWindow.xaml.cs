@@ -59,14 +59,12 @@ public partial class MainWindow : Window
     bool closing;
     CancellationTokenSource? login; // ログイン中だけ入る
     bool canceled;
-    bool starting = true;
 
     public MainWindow(Store store)
     {
         this.store = store;
         InitializeComponent();
         store.Changed += Render;
-        store.Changed += () => Dispatcher.BeginInvoke(ReconnectIfNeeded);
         undoTimer.Tick += (_, _) => HideUndo();
         dayTimer.Tick += (_, _) => { if (shownDay != Today) Render(); }; // 開いたまま日付が変わった時
         dayTimer.Start();
@@ -110,7 +108,7 @@ public partial class MainWindow : Window
         DoneBox.Header = $"完了 {done.Count}件";
 
         var known = store.Auth.Account.Email != "";
-        StatusText.Text = login is not null ? "ブラウザーでログインしてください…" : store.State switch
+        StatusText.Text = login is not null ? "開いたページで「Googleでログイン」を押してください" : store.State switch
         {
             SyncState.Unconfigured => "このPCだけに保存しています。「設定」からGoogleと連携できます",
             SyncState.LoginRequired => known ? "Googleへの再接続が必要です" : "このPCだけに保存しています",
@@ -262,33 +260,23 @@ public partial class MainWindow : Window
         if (new SettingsWindow(store.Auth) { Owner = this }.ShowDialog() == true) _ = LoginAsync();
     }
 
-    /// <summary>IDだけの方式で許可が切れた時、起動直後か未保存の変更がある時だけ、ブラウザー経由で取り直す</summary>
-    void ReconnectIfNeeded()
-    {
-        if (store.State != SyncState.LoginRequired || closing || login is not null || !store.Auth.CanReconnect) return;
-        if (!starting && !store.IsDirty) return;
-        starting = false;
-        _ = LoginAsync(true);
-    }
 
-    async Task LoginAsync(bool silent = false)
+    async Task LoginAsync()
     {
         if (login is not null) return;
-        using var cts = login = new CancellationTokenSource(silent ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(5));
+        using var cts = login = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         Render();
         string? error = null;
-        try { await store.Auth.LoginAsync(silent, cts.Token); }
+        try { await store.Auth.LoginAsync(cts.Token); }
         catch (OperationCanceledException) { error = canceled ? null : "時間内にログインが終わりませんでした。もう一度お試しください。"; }
-        catch (HttpRequestException) { error = "Googleに接続できませんでした。ネット接続を確認してください。"; }
-        catch (LoginRequiredException) { error = "ログインを確認できませんでした。もう一度お試しください。"; }
         catch (Exception ex) { error = ex.Message; }
         login = null;
         canceled = false;
         if (closing) return;
-        if (!silent) Activate();
+        Activate();
         SyncNow();
         Render();
-        if (error is not null && !silent) MessageBox.Show(this, error, "のこり帳", MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (error is not null) MessageBox.Show(this, error, "のこり帳", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     void Logout_Click(object s, RoutedEventArgs e)

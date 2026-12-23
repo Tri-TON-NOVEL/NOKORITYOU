@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://www.googleapis.com https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151a19" media="(prefers-color-scheme: dark)">
 <title>のこり帳</title>
@@ -90,17 +89,8 @@
 <dialog id="settings" aria-labelledby="settingsTitle">
   <form id="settingsForm" method="dialog">
     <h2 id="settingsTitle">Googleとの連携</h2>
-    <p class="hint">最初に1回だけ、Googleで「クライアントID」を作ります。リンクを上から順に開いて進めてください。</p>
-    <ol class="steps">
-      <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">プロジェクトを作る</a><span>名前は「のこり帳」など自由です。作成後、画面上部でそのプロジェクトを選びます。</span></li>
-      <li><a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API を有効にする</a><span>「有効にする」を押します。</span></li>
-      <li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">ログイン画面を登録する</a><span>「開始」を押し、アプリ名とメールアドレスを入れます。対象は「外部」です。</span></li>
-      <li><a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">アプリを公開する</a><span>「アプリを公開」を押します。公開しないと、7日ごとにログインし直しになります。</span></li>
-      <li><a href="https://console.cloud.google.com/auth/clients/create" target="_blank" rel="noopener">クライアントIDを作る</a><span>種類は「ウェブ アプリケーション」です。「承認済みのリダイレクト URI」に次の2つを追加します（2つ目はWindowsアプリ用です）。</span>
-        <span class="copy"><input id="redirectUri" readonly aria-label="承認済みのリダイレクト URI"><button type="button" class="btn small" id="copyUri">コピー</button></span>
-        <span class="copy"><input id="windowsUri" readonly value="http://localhost:53178/" aria-label="Windowsアプリ用のリダイレクト URI"><button type="button" class="btn small" id="copyWindowsUri">コピー</button></span></li>
-    </ol>
     <label>クライアントID<input name="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx.apps.googleusercontent.com"></label>
+    <p class="hint">英語学習アプリと同じIDを使えます。</p>
     <div id="shareBox" class="hint" hidden>他の端末では、このリンクを開くとIDの入力を省けます。<button type="button" class="btn small" id="copyShare">他の端末用のリンクをコピー</button></div>
     <p class="hint" id="settingsMsg" role="status"></p>
     <div class="actions">

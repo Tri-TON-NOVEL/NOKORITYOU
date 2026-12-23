@@ -14,7 +14,6 @@ let again = false;
 let revision = 0;
 let status = { kind: 'idle' };
 let notify = () => {};
-let canLeave = () => true;
 
 function load(who) {
   try {
@@ -37,10 +36,9 @@ export const getStatus = () => status;
 export const isDirty = () => localStorage.getItem(dirtyKey(owner)) === '1';
 export const isSyncing = () => running;
 
-/** onChange: 再描画 / mayLeave: 再接続のためにページを離れてよいか（入力中は false） */
-export function init({ onChange, mayLeave }) {
+/** onChange: 再描画 */
+export function init(onChange) {
   notify = onChange;
-  canLeave = mayLeave;
 }
 
 export function save(...items) {
@@ -52,11 +50,6 @@ export function save(...items) {
   sync();
 }
 
-function needLogin() {
-  if (!canLeave()) return setStatus('login'); // 入力中の内容を失わないよう、閉じた後に再試行する
-  if (auth.trySilentLogin()) return setStatus('syncing');
-  return setStatus('login');
-}
 
 /** ログインしたアカウントの控えに切り替える。ログイン前に書いた内容は引き継ぐ */
 function switchOwner(email) {
@@ -103,7 +96,7 @@ export async function sync() {
     again = true;
     return undefined;
   }
-  if (!auth.getToken() && !auth.getEmail()) return setStatus('login');
+  if (!auth.getToken()) return setStatus(navigator.onLine ? 'login' : 'offline');
   running = true;
   setStatus('syncing');
   try {
@@ -111,10 +104,8 @@ export async function sync() {
       again = false;
       const token = auth.getToken();
       if (!token) {
-        // オフライン時に Google へ遷移してエラー画面にならないよう、先に到達を確かめる
-        await fetch('https://www.googleapis.com/drive/v3/about', { mode: 'no-cors', cache: 'no-store' });
         running = false;
-        return needLogin();
+        return setStatus('login');
       }
       await syncOnce(token);
     } while (again);
@@ -125,7 +116,7 @@ export async function sync() {
     console.error(e);
     if (e.status === 401) {
       auth.clearToken();
-      return needLogin();
+      return setStatus('login');
     }
     if (e instanceof TypeError) return setStatus('offline');
     return setStatus('error', e.status === 403

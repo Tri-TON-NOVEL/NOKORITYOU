@@ -8,23 +8,21 @@ using System.Text.RegularExpressions;
 namespace Nokori.Core;
 
 /// <summary>接続先と保存場所。--dummy を付けた時だけ、このPC内のダミーへ切り替える</summary>
-public sealed record Endpoints(string Auth, string Token, string Api, string Upload)
+public sealed record Endpoints(string LoginPage, string Api, string Upload)
 {
     public static readonly Endpoints Google = new(
-        "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
+        "https://tri-ton-novel.github.io/NOKORITYOU/windows.html",
         "https://www.googleapis.com/drive/v3", "https://www.googleapis.com/upload/drive/v3");
 
     const string D = "http://localhost:5179/__dummy";
-    public static readonly Endpoints Dummy = new($"{D}/auth", $"{D}/token", $"{D}/drive/v3", $"{D}/upload/drive/v3");
+    public static readonly Endpoints Dummy = new("http://localhost:5179/windows.html", $"{D}/drive/v3", $"{D}/upload/drive/v3");
 }
 
 public sealed class Credentials
 {
     public string ClientId { get; set; } = "";
-    public string ClientSecret { get; set; } = "";
-    public string RefreshToken { get; set; } = "";
     public string Email { get; set; } = "";
-    // IDだけの方式で使う。約1時間有効
+    // 約1時間有効
     public string AccessToken { get; set; } = "";
     public DateTime ExpiresAt { get; set; }
 }
@@ -47,22 +45,6 @@ public static partial class ClientFile
         if (s.StartsWith("GOCSPX-")) throw new InvalidDataException("これはクライアント シークレットです。「クライアント ID」のほうを貼り付けてください。");
         if (!IsClientId(s)) throw new InvalidDataException("クライアントIDの形ではないようです。「.apps.googleusercontent.com」で終わる文字列を貼り付けてください。");
         return s;
-    }
-
-    /// <summary>Google Cloud からダウンロードした JSON を読む</summary>
-    public static (string Id, string Secret) Parse(string json)
-    {
-        JsonNode? web;
-        try { web = JsonNode.Parse(json)?["web"]; }
-        catch (Exception e) when (e is JsonException or InvalidOperationException) { throw new InvalidDataException("Googleからダウンロードした JSON ファイルではないようです。"); }
-        if (web is not JsonObject)
-            throw new InvalidDataException("種類が「ウェブ アプリケーション」のクライアントの JSON ファイルを選んでください。");
-        var id = web["client_id"]?.ToString() ?? "";
-        var secret = web["client_secret"]?.ToString() ?? "";
-        if (!IsClientId(id) || secret == "") throw new InvalidDataException("ファイルにクライアントIDかシークレットがありません。");
-        if (web["redirect_uris"] is not JsonArray uris || !uris.Any(u => u?.ToString() == Auth.RedirectUri))
-            throw new InvalidDataException($"「承認済みのリダイレクト URI」に {Auth.RedirectUri} がありません。Googleの画面で追加し、JSON をダウンロードし直してください。");
-        return (id, secret);
     }
 }
 

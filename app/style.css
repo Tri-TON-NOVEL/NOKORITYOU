@@ -88,10 +88,6 @@ textarea { resize: vertical; }
 #settings { width: min(560px, calc(100vw - 32px)); }
 .hint { font-size: 14px; color: var(--sub); }
 .hint .btn { color: var(--ink); margin-top: 6px; display: block; }
-.steps { margin: 0; padding-left: 1.5em; display: grid; gap: 12px; }
-.steps a { color: var(--accent); font-weight: 600; }
-.steps li > span { display: block; font-size: 14px; color: var(--sub); }
-.steps li > .copy { display: flex; gap: 8px; margin-top: 6px; }
 .copy input { flex: 1; min-width: 0; font-size: 14px; padding: 4px 10px; }
 .copy .btn { color: var(--ink); white-space: nowrap; }
 #settingsMsg:empty { display: none; }
@@ -104,3 +100,5 @@ textarea { resize: vertical; }
 .finished .days b { font-size: 20px; }
 .head { min-height: 52px; }
 @media (max-width: 759px) { .selcount { flex-basis: 100%; } }
+
+.handoff { display: block; max-width: 30rem; margin: 15vh auto 0; padding: 0 1.25rem; }

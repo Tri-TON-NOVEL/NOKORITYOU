@@ -4,13 +4,13 @@ $script:tokens = @{}
 $script:codes = @{}
 $script:refresh = @{}
 Add-Type -AssemblyName System.Web
-$script:denySilent = $false
+$script:denyLogin = $false
 $script:nextId = 1
 
 # Point the app at the fake endpoints while serving. Files on disk are not changed.
 function Convert-ForDummy([string]$text) {
-  $text = $text.Replace('https://accounts.google.com/o/oauth2/v2/auth', '/__dummy/auth')
-  $text = $text.Replace('https://www.googleapis.com/', '/__dummy/')
+  $text = $text.Replace('https://accounts.google.com/gsi/client', '/__dummy/gsi')
+  $text = $text.Replace('https://www.googleapis.com/drive/', '/__dummy/drive/').Replace('https://www.googleapis.com/upload/', '/__dummy/upload/')
   return ($text -replace "GOOGLE_CLIENT_ID = '[^']*'", "GOOGLE_CLIENT_ID = 'dummy'")
 }
 
@@ -43,8 +43,21 @@ function Invoke-Dummy($ctx, [string]$path) {
       Send-Text $ctx "{`"access_token`":`"$t`",`"expires_in`":3599,`"scope`":`"https://www.googleapis.com/auth/drive.appdata`"$extra}"
       return
     }
+    '/__dummy/gsi' {
+      Send-Text $ctx @'
+window.google = { accounts: { oauth2: { initTokenClient: (c) => ({ async requestAccessToken(o) {
+  window.dummyLogins = (window.dummyLogins || []).concat(o);
+  const q = new URLSearchParams({ response_type: 'token', client_id: c.client_id, scope: c.scope, state: 'x', redirect_uri: 'text' });
+  const text = await (await fetch('/__dummy/auth?' + q)).text();
+  const p = Object.fromEntries(new URLSearchParams(text));
+  if (p.error) c.error_callback({ type: 'popup_closed' }); else c.callback(p);
+} }) } } };
+'@
+      $ctx.Response.ContentType = 'text/javascript; charset=utf-8'
+      return
+    }
     '/__dummy/revoke' { $script:tokens = @{}; $script:refresh = @{}; Send-Text $ctx '{}'; return }
-    '/__dummy/reset' { $script:files.Clear(); $script:tokens = @{}; $script:refresh = @{}; $script:denySilent = $false; Send-Text $ctx '{}'; return }
+    '/__dummy/reset' { $script:files.Clear(); $script:tokens = @{}; $script:refresh = @{}; $script:denyLogin = $false; Send-Text $ctx '{}'; return }
     '/__dummy/auth' {
       $state = [Uri]::EscapeDataString($q['state'])
       if ($q['response_type'] -eq 'code') {
@@ -55,19 +68,20 @@ function Invoke-Dummy($ctx, [string]$path) {
         return
       }
       if ($q['response_type'] -ne 'token' -or -not $q['client_id']) { Send-Text $ctx 'bad request' 400; return }
-      if ($q['prompt'] -eq 'none' -and ($script:denySilent -or $q['login_hint'] -ne 'dummy@example.com')) {
+      if ($script:denyLogin) {
         $hash = "error=interaction_required&state=$state"
       } else {
         $t = [Guid]::NewGuid().ToString('N')
         $script:tokens[$t] = $true
         $hash = "access_token=$t&token_type=Bearer&expires_in=3600&scope=$([Uri]::EscapeDataString($q['scope']))&state=$state"
       }
+      if ($q['redirect_uri'] -eq 'text') { Send-Text $ctx $hash; return }
       $ctx.Response.StatusCode = 302
       $ctx.Response.Headers.Add('Location', "$($q['redirect_uri'])#$hash")
       return
     }
     '/__dummy/expire' { $script:tokens = @{}; Send-Text $ctx '{}'; return }
-    '/__dummy/deny' { $script:denySilent = $q['on'] -eq '1'; Send-Text $ctx '{}'; return }
+    '/__dummy/deny' { $script:denyLogin = $q['on'] -eq '1'; Send-Text $ctx '{}'; return }
     '/__dummy/dump' { Send-Text $ctx ('[' + (@($script:files.Values) -join ',') + ']'); return }
   }
   $token = "$($r.Headers['Authorization'])" -replace '^Bearer ', ''

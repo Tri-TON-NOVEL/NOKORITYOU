@@ -94,7 +94,7 @@ public sealed class Store
 
     async Task OnceAsync(CancellationToken ct)
     {
-        var token = await Auth.GetAccessTokenAsync(ct);
+        var token = Auth.GetAccessToken();
         SwitchOwner(await drive.EmailAsync(token, ct));
         var ids = await drive.ListAsync(token, ct);
         var remotes = new List<List<Item>>();

@@ -20,6 +20,9 @@ public sealed class Drive(HttpClient http, Endpoints ep)
         return text;
     }
 
+    static string Query(Dictionary<string, string> q) =>
+        string.Join("&", q.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}"));
+
     static StringContent Json(string s) => new(s, Encoding.UTF8, "application/json");
 
     public async Task<string> EmailAsync(string token, CancellationToken ct) =>
@@ -27,7 +30,7 @@ public sealed class Drive(HttpClient http, Endpoints ep)
 
     public async Task<List<string>> ListAsync(string token, CancellationToken ct)
     {
-        var q = Auth.Query(new() { ["spaces"] = "appDataFolder", ["q"] = $"name='{FileName}'", ["orderBy"] = "createdTime", ["fields"] = "files(id)" });
+        var q = Query(new() { ["spaces"] = "appDataFolder", ["q"] = $"name='{FileName}'", ["orderBy"] = "createdTime", ["fields"] = "files(id)" });
         var r = JsonNode.Parse(await CallAsync(token, HttpMethod.Get, $"{ep.Api}/files?{q}", null, ct));
         return [.. r!["files"]!.AsArray().Select(f => f!["id"]!.ToString())];
     }

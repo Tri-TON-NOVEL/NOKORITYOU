@@ -228,8 +228,6 @@ $('toast').querySelector('button').addEventListener('click', () => {
   $('toast').hidden = true;
   store.save(...undoItems);
 });
-// 入力中に見送った再接続を、閉じた後に行う
-editor.addEventListener('close', () => { if (store.getStatus().kind === 'login') store.sync(); });
 
 for (const b of document.querySelectorAll('[data-add]')) b.addEventListener('click', () => openEditor(b.dataset.add));
 
@@ -257,9 +255,23 @@ function notice(text) {
   $('notice').hidden = !text;
 }
 
+async function login() {
+  const say = (text) => { if (settings.open) $('settingsMsg').textContent = text; else notice(text); };
+  say('');
+  try {
+    await auth.login();
+  } catch (e) {
+    say(e.message);
+    return;
+  }
+  settings.close();
+  notice('');
+  store.sync();
+}
+
 $('syncBtn').addEventListener('click', () => {
   notice('');
-  if (store.getStatus().kind === 'login') auth.login();
+  if (store.getStatus().kind === 'login') login();
   else store.sync();
 });
 $('logout').addEventListener('click', () => {
@@ -273,7 +285,7 @@ const settings = $('settings');
 const settingsForm = $('settingsForm');
 
 function openSettings(id = auth.getClientId()) {
-  $('redirectUri').value = auth.redirectUri();
+  auth.prepare().catch(() => {});
   settingsForm.elements.clientId.value = id;
   $('shareBox').hidden = !auth.isConfigured();
   $('settingsMsg').textContent = '';
@@ -291,9 +303,7 @@ async function copy(text) {
 
 $('openSettings').addEventListener('click', () => openSettings());
 $('settingsCancel').addEventListener('click', () => settings.close());
-$('copyUri').addEventListener('click', () => copy(auth.redirectUri()));
-$('copyWindowsUri').addEventListener('click', () => copy($('windowsUri').value));
-$('copyShare').addEventListener('click', () => copy(`${auth.redirectUri()}#client=${encodeURIComponent(auth.getClientId())}`));
+$('copyShare').addEventListener('click', () => copy(`${new URL('./', location.href).href.split(/[?#]/)[0]}#client=${encodeURIComponent(auth.getClientId())}`));
 settingsForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const { id, error } = parseClientId(settingsForm.elements.clientId.value);
@@ -303,9 +313,8 @@ settingsForm.addEventListener('submit', (e) => {
     return;
   }
   auth.setClientId(id);
-  auth.login();
+  login();
 });
-settings.addEventListener('close', () => { if (store.getStatus().kind === 'login') store.sync(); });
 
 // 「他の端末用のリンク」で開いた時は、IDを入れた状態で設定画面を出す（保存は本人が押してから）
 function openFromLink() {
@@ -338,11 +347,9 @@ setInterval(() => {
 }, 30000);
 
 showTab(localStorage.getItem('nokori.tab') === 'memo' ? 'memo' : 'schedule');
-store.init({ onChange: render, mayLeave: () => !document.querySelector('dialog[open]') });
-const back = auth.handleRedirect();
-if (back?.error === 'scope_denied') notice('保存の許可がオフになっています。もう一度ログインし、アプリデータへのアクセスを許可してください。');
-else if (back?.error === 'state_mismatch') notice('ログインを確認できませんでした。もう一度お試しください。');
-else if (!auth.isConfigured()) notice('Googleとの連携が未設定です。「設定」から連携すると、クラウドに保存して他の端末でも使えます。');
+store.init(render);
+if (auth.isConfigured()) auth.prepare().catch(() => {}); // 失敗は押した時に知らせる
+else notice('Googleとの連携が未設定です。「設定」から連携すると、クラウドに保存して他の端末でも使えます。');
 render();
 store.sync();
 
