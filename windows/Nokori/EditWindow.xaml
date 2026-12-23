@@ -4,9 +4,20 @@
   <StackPanel Margin="24,16,24,24">
     <Label Target="{Binding ElementName=TitleBox}" Content="項目名" Padding="0,0,0,4"/>
     <TextBox x:Name="TitleBox" MaxLength="100"/>
-    <StackPanel x:Name="DatePanel" Margin="0,14,0,0">
-      <Label Target="{Binding ElementName=DateBox}" Content="日付" Padding="0,0,0,4"/>
-      <DatePicker x:Name="DateBox" SelectedDateFormat="Short"/>
+    <StackPanel x:Name="DatePanel" Margin="0,12,0,0">
+      <CheckBox x:Name="AllDayBox" Content="終日" Checked="AllDay_Changed" Unchecked="AllDay_Changed"/>
+      <Grid Margin="0,6,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="140"/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+        <Label Target="{Binding ElementName=DateBox}" Content="開始日" Padding="0,0,0,4"/>
+        <DatePicker Grid.Row="1" x:Name="DateBox" SelectedDateFormat="Short" SelectedDateChanged="Start_Changed"/>
+        <Label Grid.Row="2" Target="{Binding ElementName=EndDateBox}" Content="終了日" Padding="0,10,0,4"/>
+        <DatePicker Grid.Row="3" x:Name="EndDateBox" SelectedDateFormat="Short"/>
+        <Label Grid.Column="2" x:Name="TimeLabel" Target="{Binding ElementName=TimeBox}" Content="開始時刻" Padding="0,0,0,4"/>
+        <ComboBox Grid.Row="1" Grid.Column="2" x:Name="TimeBox" IsEditable="True" MaxDropDownHeight="240" HorizontalAlignment="Stretch" LostKeyboardFocus="Time_Left" SelectionChanged="Time_Picked"/>
+        <Label Grid.Row="2" Grid.Column="2" x:Name="EndTimeLabel" Target="{Binding ElementName=EndTimeBox}" Content="終了時刻" Padding="0,10,0,4"/>
+        <ComboBox Grid.Row="3" Grid.Column="2" x:Name="EndTimeBox" IsEditable="True" MaxDropDownHeight="240" HorizontalAlignment="Stretch"/>
+      </Grid>
     </StackPanel>
     <Label Target="{Binding ElementName=NoteBox}" Content="概要" Padding="0,14,0,4"/>
     <TextBox x:Name="NoteBox" MaxLength="2000" AcceptsReturn="True" TextWrapping="Wrap" Height="110" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>

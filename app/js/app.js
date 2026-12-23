@@ -1,4 +1,5 @@
-import { view } from './model.js';
+import { timeLeft, view } from './model.js';
+import { DEFAULT_WORK, calendar, dayoffId, toNum, toStr, weekdayOf } from './workdays.js';
 import { parseClientId } from './clientid.js';
 import * as auth from './auth.js';
 import * as store from './store.js';
@@ -24,18 +25,47 @@ function el(tag, className, ...children) {
   return e;
 }
 
-function daysLabel(n) {
-  if (n === 0) return el('span', 'days', el('b', '', '今日'));
-  const box = n > 0
-    ? el('span', 'days', 'あと', el('b', '', String(n)), '日')
-    : el('span', 'days', el('b', '', String(-n)), '日前');
+const pad = (n) => String(n).padStart(2, '0');
+/** 端末の現地時刻 "YYYY-MM-DDTHH:MM" */
+const nowText = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+const todayText = () => nowText().slice(0, 10);
+
+let fixedBase = null; // 基準日。null なら常に今日（開き直すと今日に戻る）
+const baseDate = () => fixedBase ?? todayText();
+
+function fmtWhen(item) {
+  const start = fmtDate(item.date) + (item.time ? ` ${item.time}` : '');
+  if (!item.endDate) return item.time && item.endTime !== item.time ? `${start}〜${item.endTime}` : start;
+  return `${start} 〜 ${fmtDate(item.endDate)}${item.time ? ` ${item.endTime}` : ''}`;
+}
+
+function daysLabel(item) {
+  const n = item.days;
+  const box = el('span', 'days');
+  const big = (...parts) => box.append(el('span', 'abs', ...parts));
+  if (n < 0 && item.endDays >= 0) {
+    big(el('b', 'word', '期間中'));
+    box.append(el('span', 'office', item.endDays ? `残り${item.endDays}日` : '最終日'));
+  } else if (n === 0) {
+    big(el('b', 'word', fixedBase ? '当日' : '今日'));
+    const left = fixedBase ? '' : timeLeft(item, nowText());
+    if (left && !item.done) box.append(el('span', 'office', left));
+  } else if (n > 0) {
+    big('あと', el('b', '', String(n)), '日');
+    if (item.workDays !== null && !item.done) box.append(el('span', 'office', `出社 ${item.workDays}日`));
+  } else {
+    big(el('b', '', String(-n)), '日前');
+  }
   if (Math.abs(n) >= 1000) box.classList.add('long');
   return box;
 }
 
 function rowBody(item) {
   const body = el('span', 'body', el('span', 'title', item.title));
-  if (item.date) body.append(el('span', 'date', fmtDate(item.date)));
+  if (item.date) body.append(el('span', 'date', fmtWhen(item)));
   if (item.note) body.append(el('span', 'note', item.note));
   return body;
 }
@@ -67,8 +97,8 @@ function row(item) {
   li.append(el('label', 'check', box));
   if (item.done) li.classList.add('finished');
   if (item.type === 'schedule') {
-    btn.append(daysLabel(item.days));
-    if (!item.done && item.days < 0) li.classList.add('past');
+    btn.append(daysLabel(item));
+    if (!item.done && item.endDays < 0) li.classList.add('past');
     else if (!item.done && item.days <= 3) li.classList.add('soon');
     if (!item.done && item.days === 0) li.classList.add('is-today');
   }
@@ -149,7 +179,7 @@ const STATUS = {
 };
 
 function render() {
-  const v = view(store.getData());
+  const v = view(store.getData(), baseDate());
   // 描き直してもキーボードの位置を保つ
   const { id, check } = document.activeElement?.dataset ?? {};
   $('upcoming').replaceChildren(...v.upcoming.map(row));
@@ -175,6 +205,11 @@ function render() {
   $('doneCount').textContent = `${v.done.length}件`;
   $('today').textContent = new Date().toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'long' });
 
+  $('baseDate').value = baseDate();
+  $('baseToday').setAttribute('aria-pressed', String(!fixedBase));
+  $('basebar').classList.toggle('moved', Boolean(fixedBase));
+  if ($('work').open) renderWork();
+
   const s = store.getStatus();
   $('status').textContent = STATUS[s.kind](s);
   $('syncBtn').hidden = s.kind === 'unconfigured' || s.kind === 'idle';
@@ -185,44 +220,94 @@ function render() {
   $('logout').title = auth.getEmail() ?? '';
 }
 
+const F = form.elements;
+const minutes = (date, time) => Date.parse(`${date}T${time || '00:00'}Z`) / 60000;
+const splitMinutes = (m) => new Date(m * 60000).toISOString().slice(0, 16).split('T');
+let lastStart = null; // 開始を動かした時に、終了を同じ長さだけ動かすため
+
+const startOf = () => (F.date.value ? minutes(F.date.value, F.allDay.checked ? '' : F.time.value) : null);
+
+function setAllDay(on) {
+  F.allDay.checked = on;
+  for (const l of form.querySelectorAll('[data-time]')) l.hidden = on;
+  if (!on && !F.time.value) {
+    // 次の30分ちょうどから30分間
+    const [, time] = splitMinutes(Math.ceil((minutes(...nowText().split('T')) + 1) / 30) * 30);
+    F.time.value = time;
+    const [endDate, endTime] = splitMinutes(minutes(F.date.value || todayText(), time) + 30);
+    F.endTime.value = endTime;
+    if (F.endDate.value <= F.date.value) F.endDate.value = endDate;
+  }
+  F.time.required = F.endTime.required = editing?.type === 'schedule' && !on;
+  lastStart = startOf();
+}
+
+function startChanged() {
+  const start = startOf();
+  if (start === null) return;
+  if (lastStart !== null && F.endDate.value) {
+    const [endDate, endTime] = splitMinutes(minutes(F.endDate.value, F.allDay.checked ? '' : F.endTime.value) + start - lastStart);
+    F.endDate.value = endDate;
+    if (!F.allDay.checked) F.endTime.value = endTime;
+  } else F.endDate.value = F.date.value;
+  F.endDate.setCustomValidity('');
+  lastStart = start;
+}
+
 function openEditor(type, item) {
   editing = item ?? { id: crypto.randomUUID(), type, createdAt: Date.now(), done: false };
   const name = type === 'memo' ? '備忘録' : '予定';
   $('editorTitle').textContent = item ? `${name}を編集` : `${name}を追加`;
-  $('dateField').hidden = type === 'memo';
-  form.elements.date.required = type === 'schedule';
-  form.elements.title.value = item?.title ?? '';
-  form.elements.date.value = item?.date ?? '';
-  form.elements.note.value = item?.note ?? '';
-  form.elements.title.setCustomValidity('');
+  const schedule = type === 'schedule';
+  $('dateField').hidden = !schedule;
+  F.date.required = F.endDate.required = schedule;
+  F.title.value = item?.title ?? '';
+  F.date.value = schedule ? item?.date ?? baseDate() : '';
+  F.endDate.value = item?.endDate ?? F.date.value;
+  F.time.value = item?.time ?? '';
+  F.endTime.value = item?.endTime ?? '';
+  F.note.value = item?.note ?? '';
+  setAllDay(!schedule || !item?.time);
+  F.title.setCustomValidity('');
+  F.endDate.setCustomValidity('');
   $('del').hidden = !item;
   editor.showModal();
-  form.elements.title.focus();
+  F.title.focus();
 }
 
-form.elements.title.addEventListener('input', (e) => e.target.setCustomValidity(''));
+F.title.addEventListener('input', () => F.title.setCustomValidity(''));
+F.allDay.addEventListener('change', () => setAllDay(F.allDay.checked));
+F.date.addEventListener('change', startChanged);
+F.time.addEventListener('change', startChanged);
+for (const x of [F.endDate, F.endTime]) x.addEventListener('input', () => F.endDate.setCustomValidity(''));
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();
-  const title = form.elements.title.value.trim();
-  if (!title) {
-    form.elements.title.setCustomValidity('項目名を入力してください');
-    form.elements.title.reportValidity();
-    return;
+  const fail = (input, text) => {
+    input.setCustomValidity(text);
+    input.reportValidity();
+  };
+  const title = F.title.value.trim();
+  if (!title) return fail(F.title, '項目名を入力してください');
+  const { id, type, createdAt, done } = editing;
+  const item = { id, type, createdAt, done, title, note: F.note.value.trim() };
+  if (type === 'schedule') {
+    const timed = !F.allDay.checked;
+    const end = minutes(F.endDate.value, timed ? F.endTime.value : '');
+    if (end < startOf()) return fail(F.endDate, '終了は開始より後にしてください');
+    item.date = F.date.value;
+    item.endDate = F.endDate.value;
+    if (timed) Object.assign(item, { time: F.time.value, endTime: F.endTime.value });
   }
-  const { days, ...base } = editing; // days は表示用の計算値なので保存しない
-  const item = { ...base, title, note: form.elements.note.value.trim() };
-  if (item.type === 'schedule') item.date = form.elements.date.value;
   editor.close();
-  store.save(item);
+  return store.save(item);
 });
 
 $('cancel').addEventListener('click', () => editor.close());
 $('del').addEventListener('click', () => {
   editor.close();
-  const { days, ...item } = editing;
-  store.save({ ...item, deleted: true });
-  showUndo([item], `「${item.title}」を削除しました`);
+  store.save({ ...editing, deleted: true });
+  showUndo([editing], `「${editing.title}」を削除しました`);
 });
 $('toast').querySelector('button').addEventListener('click', () => {
   $('toast').hidden = true;
@@ -249,6 +334,86 @@ function showTab(name) {
   localStorage.setItem('nokori.tab', name);
 }
 for (const b of document.querySelectorAll('[data-show]')) b.addEventListener('click', () => showTab(b.dataset.show));
+
+// ---- 基準日 ----
+function setBase(date) {
+  fixedBase = date && date !== todayText() ? date : null;
+  render();
+}
+$('baseDate').addEventListener('change', () => setBase($('baseDate').value));
+$('baseToday').addEventListener('click', () => setBase(null));
+
+// ---- 出社日・休日 ----
+const WEEK = '日月火水木金土';
+const KIND = { company: '会社休', paid: '有休', work: '出社' };
+let month = null; // 表示中の月の1日（日番号）
+
+for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+  const box = el('input');
+  Object.assign(box, { type: 'checkbox', value: d });
+  box.addEventListener('change', saveWork);
+  $('weekdays').append(el('label', 'inline', box, WEEK[d]));
+}
+$('useHolidays').addEventListener('change', saveWork);
+
+function saveWork() {
+  const weekdays = [...document.querySelectorAll('#weekdays input:checked')].map((b) => Number(b.value));
+  store.save({ ...DEFAULT_WORK, weekdays, holidays: $('useHolidays').checked });
+}
+
+function toggleDay(n) {
+  const day = toStr(n);
+  const kind = document.querySelector('[name=kind]:checked').value;
+  const cur = store.getData().items.find((x) => x.id === dayoffId(day) && !x.deleted);
+  store.save({ id: dayoffId(day), type: 'dayoff', day, kind, ...(cur?.kind === kind && { deleted: true }) });
+}
+
+function moveMonth(step) {
+  const d = new Date(month * 86400000);
+  month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + step, 1) / 86400000;
+  renderWork();
+}
+
+function renderWork() {
+  const cal = calendar(store.getData().items);
+  for (const b of document.querySelectorAll('#weekdays input')) b.checked = cal.work.weekdays.includes(Number(b.value));
+  $('weekCount').textContent = `（週${cal.work.weekdays.length}日）`;
+  $('useHolidays').checked = cal.work.holidays;
+  const [y, m] = toStr(month).split('-').map(Number);
+  $('calMonth').textContent = `${y}年${m}月`;
+  const length = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const cells = [...WEEK].map((w) => el('span', 'wd', w));
+  for (let i = 0; i < weekdayOf(month); i += 1) cells.push(el('span'));
+  let count = 0;
+  for (let i = 0; i < length; i += 1) {
+    const n = month + i;
+    const mark = cal.mark(n);
+    const on = cal.isWork(n);
+    if (on) count += 1;
+    const label = KIND[mark] ?? cal.holiday(n) ?? '';
+    const b = el('button', `day${on ? '' : ' off'}${mark ? ` ${mark}` : ''}`, el('b', '', String(i + 1)), el('small', '', label));
+    b.type = 'button';
+    b.dataset.day = n;
+    if (toStr(n) === todayText()) b.classList.add('now');
+    b.title = label;
+    b.setAttribute('aria-label', `${m}月${i + 1}日 ${WEEK[weekdayOf(n)]}曜 ${label || (on ? '出社' : '休み')}`);
+    b.addEventListener('click', () => toggleDay(n));
+    cells.push(b);
+  }
+  const focused = document.activeElement?.dataset?.day;
+  $('cal').replaceChildren(...cells);
+  if (focused) document.querySelector(`[data-day="${focused}"]`)?.focus();
+  $('calSum').textContent = `この月の出社は${count}日です。色のついた日は休みです。`;
+}
+
+$('openWork').addEventListener('click', () => {
+  month = toNum(`${baseDate().slice(0, 7)}-01`);
+  renderWork();
+  $('work').showModal();
+});
+$('calPrev').addEventListener('click', () => moveMonth(-1));
+$('calNext').addEventListener('click', () => moveMonth(1));
+$('workClose').addEventListener('click', () => $('work').close());
 
 function notice(text) {
   $('notice').textContent = text;
@@ -336,15 +501,15 @@ addEventListener('online', () => store.sync());
 addEventListener('beforeunload', (e) => {
   if (store.isSyncing() && store.isDirty() && auth.getToken()) e.preventDefault();
 });
-// 開いたまま日付が変わったら残り日数を更新する
-let shownDay = new Date().toDateString();
+// 開いたまま日付が変わった時は残り日数を、今日の時刻つき予定がある時は残り時間を更新する
+let shown = nowText();
 setInterval(() => {
-  const d = new Date().toDateString();
-  if (d !== shownDay) {
-    shownDay = d;
-    render();
-  }
-}, 30000);
+  const t = nowText();
+  if (t === shown) return;
+  const sameDay = t.slice(0, 10) === shown.slice(0, 10);
+  shown = t;
+  if (!sameDay || (!fixedBase && document.querySelector('.is-today .office'))) render();
+}, 10000);
 
 showTab(localStorage.getItem('nokori.tab') === 'memo' ? 'memo' : 'schedule');
 store.init(render);

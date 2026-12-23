@@ -102,3 +102,36 @@ textarea { resize: vertical; }
 @media (max-width: 759px) { .selcount { flex-basis: 100%; } }
 
 .handoff { display: block; max-width: 30rem; margin: 15vh auto 0; padding: 0 1.25rem; }
+
+.basebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.basebar label { display: block; }
+.basebar input { font-size: 16px; min-height: 36px; padding: 2px 8px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.basebar.moved input { border-color: var(--soon); color: var(--soon); font-weight: 600; }
+#openWork { margin-left: auto; }
+#baseToday[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.days { flex-basis: 104px; }
+.days .abs, .days .office { display: block; }
+.days b.word { font-size: 26px; }
+.days .office { font-size: 14px; margin-right: 3px; }
+
+.inline { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; color: var(--ink); min-height: 36px; }
+.inline input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.when { display: grid; gap: 12px; }
+.pair { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+#work { width: min(560px, calc(100vw - 24px)); }
+#work[open] { display: grid; gap: 14px; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { font-size: 14px; color: var(--sub); padding: 0; margin-bottom: 4px; }
+#weekdays, .kinds { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.calhead { display: flex; align-items: center; justify-content: center; gap: 16px; }
+.calhead strong { min-width: 8em; text-align: center; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.wd { text-align: center; font-size: 13px; color: var(--sub); }
+.day { min-height: 50px; padding: 3px 1px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); display: flex; flex-direction: column; align-items: center; }
+.day b { font-weight: 500; }
+.day small { font-size: 11px; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day.off { background: var(--today-bg); color: var(--soon); }
+.day.paid, .day.company, .day.work { font-weight: 600; border-width: 2px; border-color: currentColor; }
+.day.work { color: var(--accent); }
+.day.now b { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 2px; }
+@media (max-width: 759px) { .days { flex-basis: 92px; } #work { padding: 16px; } }

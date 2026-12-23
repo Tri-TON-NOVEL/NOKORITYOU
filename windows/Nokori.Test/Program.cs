@@ -29,6 +29,10 @@ if (args.Contains("--seed"))
         { st.Put(new Item { Id = Guid.NewGuid().ToString(), Title = title, Note = note, Date = t.AddDays(days), CreatedAt = Model.Now }); await st.SyncAsync(); }
     foreach (var (title, done, note) in new[] { ("プリンターのインクを買う", false, "BCI-381 黒\n予備も1つ"), ("写真の整理", false, ""), ("保険証の住所変更", true, "") })
         { st.Put(new Item { Id = Guid.NewGuid().ToString(), IsMemo = true, Title = title, Note = note, Done = done, CreatedAt = Model.Now }); await st.SyncAsync(); }
+    st.Put(new Item { Id = "timed", Title = "打合せ", Date = t.AddDays(16), Time = new(14, 0), EndTime = new(15, 30), CreatedAt = 1 },
+        new Item { Id = "late", Title = "夕食", Date = t, Time = new(23, 50), EndTime = new(23, 59), CreatedAt = 1 },
+        new Item { Id = "trip", Title = "旅行", Date = t.AddDays(-1), EndDate = t.AddDays(1), CreatedAt = 1 },
+        new Item { Id = WorkDays.DayoffId(t.AddDays(7)), Type = "dayoff", Date = t.AddDays(7), Kind = "paid" });
     await st.SyncAsync();
     Console.WriteLine($"{st.State} {st.Items.Count}件");
     return 0;
@@ -75,6 +79,28 @@ const string Id = "123-abc.apps.googleusercontent.com";
 Eq("予定の完了を保存する", Model.Parse(Model.Serialize([s with { Done = true }]))[0].Done, true);
 Eq("IDの貼り付け", (ClientFile.ParseId($" {Id} "), ClientFile.ParseId($"https://x.test/#client={Id}")), (Id, Id));
 Eq("シークレットの貼り間違いを検出", Throws(() => ClientFile.ParseId("GOCSPX-abc")), "InvalidDataException");
+
+// 時刻と出社日（期待値は Web 版の test.js と同じ）
+Item One(string extra) => Model.Parse($"{{\"version\":1,\"items\":[{{\"id\":\"a\",\"type\":\"schedule\",\"updatedAt\":1,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"done\":false,{extra}}}]}}")[0];
+string Items(params Item[] x) => Model.Serialize(x)["{\"version\":1,\"items\":".Length..^1];
+Eq("時刻つきの保存形式", Items(One("\"date\":\"2026-12-25\",\"time\":\"09:00\",\"endTime\":\"10:30\",\"endDate\":\"2026-12-26\"")), "[{\"id\":\"a\",\"type\":\"schedule\",\"updatedAt\":1,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"done\":false,\"endDate\":\"2026-12-26\",\"endTime\":\"10:30\",\"time\":\"09:00\",\"date\":\"2026-12-25\"}]");
+Eq("おかしな時刻と終了を直す", (One("\"date\":\"2026-12-25\",\"time\":\"25:00\"").Time, One("\"date\":\"2026-12-25\",\"time\":\"10:00\",\"endTime\":\"09:00\"").EndTime, One("\"date\":\"2026-12-25\",\"endDate\":\"2026-12-01\"").EndDate), (null, new TimeOnly(10, 0), null));
+var timed = One("\"date\":\"2026-12-25\",\"time\":\"14:00\",\"endTime\":\"15:00\"");
+Eq("以前の版が時刻を落としても残る", Model.Merge([[timed], [One("\"date\":\"2026-12-25\"")]], 2)[0].Time, new TimeOnly(14, 0));
+Eq("残り時間", string.Join(" ", new[] { "10:40", "12:00", "13:59", "14:00", "15:00" }.Select(t => Model.TimeLeft(timed, DateTime.Parse($"2026-12-25T{t}")))), "あと3時間20分 あと2時間 あと1分 進行中 終了");
+string Hol(int y) => string.Join(" ", WorkDays.HolidaysOf(y).Keys.Order().Select(d => d.ToString("MM-dd")));
+Eq("2026年の祝日", Hol(2026), "01-01 01-12 02-11 02-23 03-20 04-29 05-03 05-04 05-05 05-06 07-20 08-11 09-21 09-22 09-23 10-12 11-03 11-23");
+Eq("2027年の祝日", Hol(2027), "01-01 01-11 02-11 02-23 03-21 03-22 04-29 05-03 05-04 05-05 07-19 08-11 09-20 09-23 10-11 11-03 11-23");
+int? Cnt(Item[] x, string from, string to) => new WorkDays(x).Count(DateOnly.Parse(from), DateOnly.Parse(to));
+Item Off(string d, string kind) => new() { Id = "dayoff:" + d, Type = "dayoff", UpdatedAt = 1, Date = DateOnly.Parse(d), Kind = kind };
+var work = new Item { Id = "work", Type = "work", UpdatedAt = 1, Weekdays = 0b1010 };
+Eq("平日だけ数える", Cnt([], "2026-12-23", "2026-12-28"), 3);
+Eq("祝日を除く", Cnt([], "2026-12-30", "2027-01-04"), 2);
+Eq("曜日の設定", Cnt([work], "2026-12-27", "2027-01-03"), 2);
+Eq("会社休日・有休・出社する日", Cnt([Off("2026-12-29", "company"), Off("2026-12-30", "paid"), Off("2027-01-01", "work")], "2026-12-27", "2027-01-03"), 3);
+const string Settings = "[{\"id\":\"work\",\"type\":\"work\",\"updatedAt\":1,\"weekdays\":[1,3],\"holidays\":false},{\"id\":\"dayoff:2026-12-29\",\"type\":\"dayoff\",\"updatedAt\":1,\"day\":\"2026-12-29\",\"kind\":\"paid\"}]";
+Eq("設定の保存形式", Items(work, Off("2026-12-29", "paid")), Settings);
+Eq("設定を読み直しても同じ", Items([.. Model.Parse($"{{\"version\":1,\"items\":{Settings}}}")]), Settings);
 
 // ここからダミーのGoogleとの通し
 using var http = new HttpClient();

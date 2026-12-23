@@ -1,13 +1,14 @@
 // serve.ps1 を起動して http://localhost:5178/__test/ を開くと実行される
 import { parseClientId } from '/js/clientid.js';
-import { daysUntil, isValidDate, merge, parseData, put, view, emptyData } from '/js/model.js';
+import { isValidDate, merge, parseData, put, timeLeft, view, emptyData } from '/js/model.js';
+import { calendar, holidaysOf, toNum, toStr } from '/js/workdays.js';
 const out = [];
 const eq = (name, a, b) => out.push(`${JSON.stringify(a) === JSON.stringify(b) ? 'OK' : `NG 実際:${JSON.stringify(a)} 期待:${JSON.stringify(b)}`} ${name}`);
-const now = new Date(2026, 11, 23, 23, 59);
+const now = '2026-12-23';
+const daysUntil = (d, b) => toNum(d) - toNum(b);
 eq('今日は0日', daysUntil('2026-12-23', now), 0);
-eq('深夜でも明日は1日', daysUntil('2026-12-24', now), 1);
 eq('年をまたぐ', daysUntil('2027-01-01', now), 9);
-eq('うるう年', daysUntil('2028-03-01', new Date(2028, 1, 28)), 2);
+eq('うるう年', daysUntil('2028-03-01', '2028-02-28'), 2);
 eq('過去は負', daysUntil('2026-12-20', now), -3);
 eq('実在しない日付', isValidDate('2026-02-30'), false);
 
@@ -37,4 +38,33 @@ const mix = { version: 1, items: [{ ...s, id: '1', done: true }, { ...s, id: '2'
 eq('完了した予定は別枠', [view(mix, now).upcoming.map((i) => i.id), view(mix, now).scheduleDone.map((i) => i.id)], [['2'], ['1']]);
 eq('予定の完了を保存する', parseData(put(emptyData(), { ...s, done: true }, 1)).items[0].done, true);
 eq('以前の予定は未完了として読む', parseData({ version: 1, items: [{ ...s, updatedAt: 1 }] }).items[0].done, false);
+// 時刻
+const one = (x) => parseData({ version: 1, items: [{ ...s, updatedAt: 1, ...x }] }).items[0];
+eq('終日は時刻を持たない', JSON.stringify(one({})), '{"id":"a","type":"schedule","updatedAt":1,"title":"x","note":"","createdAt":1,"done":false,"date":"2026-12-25"}');
+eq('時刻つきの保存形式', JSON.stringify(one({ time: '09:00', endTime: '10:30', endDate: '2026-12-26' })), '{"id":"a","type":"schedule","updatedAt":1,"title":"x","note":"","createdAt":1,"done":false,"endDate":"2026-12-26","endTime":"10:30","time":"09:00","date":"2026-12-25"}');
+eq('おかしな時刻と終了を直す', [one({ time: '25:00' }).time, one({ time: '10:00', endTime: '09:00' }).endTime, one({ endDate: '2026-12-01' }).endDate], [undefined, '10:00', undefined]);
+const timed = { version: 1, items: [one({ time: '09:00', endTime: '10:00' })] };
+const stripped = { version: 1, items: [one({})] };
+eq('以前の版が時刻を落としても残る', merge([timed, stripped], 2).items[0].time, '09:00');
+const multi = { version: 1, items: [one({ endDate: '2026-12-26' })] };
+eq('期間中は過ぎた予定にしない', [view(multi, '2026-12-26').upcoming.length, view(multi, '2026-12-27').past.length], [1, 1]);
+eq('同じ日は時刻の順', view({ version: 1, items: [{ ...one({ time: '15:00' }), id: '3' }, { ...one({ time: '09:00' }), id: '2' }, { ...one({}), id: '1' }] }, now).upcoming.map((i) => i.id), ['1', '2', '3']);
+const ev = one({ time: '14:00', endTime: '15:00' });
+eq('残り時間', ['2026-12-25T10:40', '2026-12-25T12:00', '2026-12-25T13:59', '2026-12-25T14:00', '2026-12-25T15:00'].map((n) => timeLeft(ev, n)), ['あと3時間20分', 'あと2時間', 'あと1分', '進行中', '終了']);
+// 祝日（内閣府の一覧と同じ日）
+const hol = (y) => [...holidaysOf(y).keys()].sort((a, b) => a - b).map((n) => toStr(n).slice(5)).join(' ');
+eq('2026年の祝日', hol(2026), '01-01 01-12 02-11 02-23 03-20 04-29 05-03 05-04 05-05 05-06 07-20 08-11 09-21 09-22 09-23 10-12 11-03 11-23');
+eq('2027年の祝日', hol(2027), '01-01 01-11 02-11 02-23 03-21 03-22 04-29 05-03 05-04 05-05 07-19 08-11 09-20 09-23 10-11 11-03 11-23');
+// 出社日数
+const cnt = (items, a, b) => calendar(items).count(toNum(a), toNum(b));
+eq('平日だけ数える', cnt([], '2026-12-23', '2026-12-28'), 3);
+eq('祝日を除く', cnt([], '2026-12-30', '2027-01-04'), 2);
+const work = { id: 'work', type: 'work', updatedAt: 1, weekdays: [1, 3], holidays: false };
+eq('曜日の設定', cnt([work], '2026-12-27', '2027-01-03'), 2);
+const off = (day, kind) => ({ id: `dayoff:${day}`, type: 'dayoff', updatedAt: 1, day, kind });
+eq('会社休日・有休・出社する日', cnt([off('2026-12-29', 'company'), off('2026-12-30', 'paid'), off('2027-01-01', 'work')], '2026-12-27', '2027-01-03'), 3);
+eq('予定に両方の日数がつく', view(put(emptyData(), { ...s, date: '2026-12-28' }, 1), now).upcoming.map((i) => [i.days, i.workDays]), [[5, 3]]);
+eq('基準日を変えられる', view(put(emptyData(), { ...s, date: '2026-12-28' }, 1), '2026-12-25').upcoming.map((i) => [i.days, i.workDays]), [[3, 1]]);
+eq('設定は一覧に出ない', view({ version: 1, items: [work, off('2026-12-29', 'paid')] }, now).upcoming.length, 0);
+eq('設定の保存形式', JSON.stringify(parseData({ version: 1, items: [work, off('2026-12-29', 'paid')] }).items), '[{"id":"work","type":"work","updatedAt":1,"weekdays":[1,3],"holidays":false},{"id":"dayoff:2026-12-29","type":"dayoff","updatedAt":1,"day":"2026-12-29","kind":"paid"}]');
 document.getElementById('out').textContent = out.join('\n');

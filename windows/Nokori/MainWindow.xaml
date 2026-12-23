@@ -37,8 +37,8 @@
                     AutomationProperties.Name="{Binding CheckName}"/>
           <Button Style="{StaticResource RowButton}" Click="Row_Click" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding FullName}">
             <DockPanel>
-              <TextBlock DockPanel.Dock="Left" Width="100" Margin="0,0,20,0" TextAlignment="Right" VerticalAlignment="Center"
-                         Visibility="{Binding DaysVisibility}">
+              <StackPanel DockPanel.Dock="Left" Width="112" Margin="0,0,20,0" VerticalAlignment="Center" Visibility="{Binding DaysVisibility}">
+                <TextBlock TextAlignment="Right">
                 <TextBlock.Style>
                   <Style TargetType="TextBlock">
                     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
@@ -49,7 +49,9 @@
                   </Style>
                 </TextBlock.Style>
                 <Run Text="{Binding Before, Mode=OneWay}" FontSize="13"/><Run Text="{Binding Number, Mode=OneWay}" FontSize="{Binding NumberSize, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="{Binding After, Mode=OneWay}" FontSize="13"/>
-              </TextBlock>
+                </TextBlock>
+                <TextBlock Text="{Binding SubText}" Style="{StaticResource Sub}" TextAlignment="Right" Visibility="{Binding SubVisibility}"/>
+              </StackPanel>
               <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{Binding Item.Title}" TextWrapping="Wrap">
                   <TextBlock.Style>
@@ -95,6 +97,12 @@
             <Button Content="予定を追加" Style="{StaticResource Accent}" Margin="8,0,0,0" Click="AddSchedule_Click"/>
           </StackPanel>
           <TextBlock Text="スケジュール" Style="{StaticResource H2}" Height="36" Padding="0,5,0,0"/>
+        </DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" LastChildFill="False">
+          <Label Target="{Binding ElementName=BaseBox}" Content="基準日" VerticalAlignment="Center" Padding="0,0,8,0"/>
+          <DatePicker x:Name="BaseBox" Width="150" SelectedDateFormat="Short" SelectedDateChanged="Base_Changed"/>
+          <Button x:Name="BaseToday" Content="今日" Style="{StaticResource Plain}" Margin="8,0,0,0" Click="BaseToday_Click"/>
+          <Button DockPanel.Dock="Right" Content="出社日・休日" Style="{StaticResource Plain}" Click="Work_Click"/>
         </DockPanel>
         <DockPanel x:Name="ScheduleBar" DockPanel.Dock="Top" Margin="0,0,0,10" Visibility="Collapsed">
           <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">

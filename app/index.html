@@ -39,6 +39,12 @@
       <div class="headBtns" data-normal="schedule"><button type="button" class="btn" data-select="schedule">選択</button>
       <button type="button" class="btn primary" data-add="schedule">予定を追加</button></div>
     </div>
+    <div class="basebar" id="basebar">
+      <label for="baseDate">基準日</label>
+      <input type="date" id="baseDate" min="1900-01-01" max="9999-12-31">
+      <button type="button" class="btn small" id="baseToday">今日</button>
+      <button type="button" class="btn small" id="openWork">出社日・休日</button>
+    </div>
     <div class="selbar" data-bar="schedule" role="group" aria-label="選択した項目の操作" hidden>
       <span class="selcount" role="status"></span>
       <button type="button" class="btn small" data-act="all">すべて選択</button>
@@ -75,7 +81,13 @@
   <form id="form" method="dialog">
     <h2 id="editorTitle"></h2>
     <label>項目名<input name="title" required maxlength="100" autocomplete="off"></label>
-    <label id="dateField">日付<input name="date" type="date" min="1900-01-01" max="9999-12-31"></label>
+    <div id="dateField" class="when">
+      <label class="inline"><input type="checkbox" name="allDay">終日</label>
+      <div class="pair"><label>開始日<input name="date" type="date" min="1900-01-01" max="9999-12-31"></label>
+        <label data-time>開始時刻<input name="time" type="time"></label></div>
+      <div class="pair"><label>終了日<input name="endDate" type="date" min="1900-01-01" max="9999-12-31"></label>
+        <label data-time>終了時刻<input name="endTime" type="time"></label></div>
+    </div>
     <label>概要<textarea name="note" rows="4" maxlength="2000"></textarea></label>
     <div class="actions">
       <button type="button" class="btn danger" id="del">削除</button>
@@ -84,6 +96,25 @@
       <button type="submit" class="btn primary">保存</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="work" aria-labelledby="workTitle">
+  <h2 id="workTitle">出社日・休日</h2>
+  <fieldset class="weekdays"><legend>出社する曜日 <span id="weekCount"></span></legend><div id="weekdays"></div></fieldset>
+  <label class="inline"><input type="checkbox" id="useHolidays">日本の祝日を休みにする</label>
+  <fieldset class="kinds"><legend>種類を選んで、カレンダーの日付を押す（もう一度押すと外れます）</legend>
+    <label class="inline"><input type="radio" name="kind" value="company" checked>会社休日</label>
+    <label class="inline"><input type="radio" name="kind" value="paid">有休</label>
+    <label class="inline"><input type="radio" name="kind" value="work">出社する日</label>
+  </fieldset>
+  <div class="calhead">
+    <button type="button" class="btn small" id="calPrev" aria-label="前の月">‹</button>
+    <strong id="calMonth" aria-live="polite"></strong>
+    <button type="button" class="btn small" id="calNext" aria-label="次の月">›</button>
+  </div>
+  <div class="cal" id="cal"></div>
+  <p class="hint" id="calSum"></p>
+  <div class="actions"><span class="gap"></span><button type="button" class="btn primary" id="workClose">閉じる</button></div>
 </dialog>
 
 <dialog id="settings" aria-labelledby="settingsTitle">

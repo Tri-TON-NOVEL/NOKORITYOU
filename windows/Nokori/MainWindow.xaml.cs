@@ -9,10 +9,11 @@ using Nokori.Core;
 namespace Nokori;
 
 /// <summary>一覧の1行の表示内容。複数選択中は、チェックが「完了」ではなく「選択」を表す</summary>
-public sealed class Row(Item item, DateOnly today, bool picking, bool selected) : INotifyPropertyChanged
+public sealed class Row(Item item, DateOnly baseDate, bool isToday, WorkDays cal, bool picking, bool selected) : INotifyPropertyChanged
 {
     static readonly CultureInfo Ja = new("ja-JP");
-    readonly int days = item.IsMemo ? 0 : Model.DaysUntil(item.Date, today);
+    readonly int days = item.IsMemo ? 0 : Model.DaysUntil(item.Date, baseDate);
+    readonly int endDays = item.IsMemo ? 0 : Model.DaysUntil(item.LastDate, baseDate);
     bool selected = selected;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -31,17 +32,38 @@ public sealed class Row(Item item, DateOnly today, bool picking, bool selected) 
     }
     public bool IsChecked => picking ? selected : item.Done;
     public bool IsDone => item.Done;
-    public bool IsPast => days < 0;
+    public bool IsPast => endDays < 0;
+    bool Ongoing => days < 0 && endDays >= 0;
     public bool IsMuted => IsPast || item.Done;
-    public bool IsSoon => !item.IsMemo && !item.Done && days is >= 0 and <= 3;
+    public bool IsSoon => !item.IsMemo && !item.Done && days <= 3 && !IsPast;
     public string Before => days > 0 ? "あと " : "";
-    public string Number => days == 0 ? "今日" : Math.Abs(days).ToString();
-    public string After => days > 0 ? " 日" : days < 0 ? " 日前" : "";
-    public double NumberSize => IsMuted ? 20 : Math.Abs(days) >= 1000 ? 22 : 30;
-    public string DateText => item.Date.ToString("yyyy年M月d日（ddd）", Ja);
+    public string Number => Ongoing ? "期間中" : days == 0 ? isToday ? "今日" : "当日" : Math.Abs(days).ToString();
+    public string After => days > 0 ? " 日" : IsPast ? " 日前" : "";
+    public double NumberSize => IsMuted ? 20 : Math.Abs(days) >= 1000 || Ongoing ? 22 : days == 0 ? 26 : 30;
+    public string SubText { get; } = item.IsMemo || item.Done ? "" : SubOf(item, baseDate, isToday, cal);
+    public Visibility SubVisibility => SubText == "" ? Visibility.Collapsed : Visibility.Visible;
+    public bool HasTimeLeft => isToday && days == 0 && SubText != "";
+    public string DateText { get; } = item.IsMemo ? "" : WhenOf(item);
+
+    static string SubOf(Item item, DateOnly baseDate, bool isToday, WorkDays cal)
+    {
+        var (days, end) = (Model.DaysUntil(item.Date, baseDate), Model.DaysUntil(item.LastDate, baseDate));
+        if (days > 0) return cal.Count(baseDate, item.Date) is { } n ? $"出社 {n}日" : "";
+        if (days == 0) return isToday ? Model.TimeLeft(item, DateTime.Now) : "";
+        return end < 0 ? "" : end == 0 ? "最終日" : $"残り{end}日";
+    }
+
+    static string WhenOf(Item item)
+    {
+        static string Day(DateOnly d) => d.ToString("yyyy年M月d日（ddd）", Ja);
+        var start = Day(item.Date) + (item.Time is { } t ? $" {t:HH\\:mm}" : "");
+        if (item.EndDate is { } end) return $"{start} 〜 {Day(end)}{(item.Time is null ? "" : $" {item.EndTime:HH\\:mm}")}";
+        return item.Time is not null && item.EndTime != item.Time ? $"{start}〜{item.EndTime:HH\\:mm}" : start;
+    }
+
     public string Hint => picking ? "選択" : "編集";
     public string CheckName => picking ? $"{item.Title}を選択" : $"{item.Title}を完了にする";
-    public string FullName => item.IsMemo ? item.Title : $"{Before}{Number}{After} {item.Title} {DateText}";
+    public string FullName => item.IsMemo ? item.Title : $"{Before}{Number}{After} {SubText} {item.Title} {DateText}";
     public Visibility DaysVisibility => item.IsMemo ? Visibility.Collapsed : Visibility.Visible;
     public Visibility NoteVisibility => item.Note == "" ? Visibility.Collapsed : Visibility.Visible;
 }
@@ -50,8 +72,9 @@ public partial class MainWindow : Window
 {
     readonly Store store;
     readonly DispatcherTimer undoTimer = new() { Interval = TimeSpan.FromSeconds(10) };
-    readonly DispatcherTimer dayTimer = new() { Interval = TimeSpan.FromSeconds(30) };
-    DateOnly shownDay;
+    readonly DispatcherTimer dayTimer = new() { Interval = TimeSpan.FromSeconds(10) };
+    DateTime shown;
+    DateOnly? fixedBase; // 基準日。null なら常に今日（開き直すと今日に戻る）
     DateTime lastSync;
     Item[] undo = [];
     bool? picking; // 複数選択中の一覧（true=備忘録、false=スケジュール、null=選択していない）
@@ -66,7 +89,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         store.Changed += Render;
         undoTimer.Tick += (_, _) => HideUndo();
-        dayTimer.Tick += (_, _) => { if (shownDay != Today) Render(); }; // 開いたまま日付が変わった時
+        dayTimer.Tick += (_, _) => Tick();
         dayTimer.Start();
         Render();
         Loaded += (_, _) => SyncNow();
@@ -74,6 +97,31 @@ public partial class MainWindow : Window
     }
 
     static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    static DateTime Minute => DateTime.Now.Date.AddMinutes(Math.Floor(DateTime.Now.TimeOfDay.TotalMinutes));
+
+    /// <summary>開いたまま日付が変わった時は残り日数を、今日の時刻つき予定がある時は残り時間を更新する</summary>
+    void Tick()
+    {
+        if (shown == Minute) return;
+        if (shown.Date != Minute.Date || Upcoming.Items.OfType<Row>().Any(r => r.HasTimeLeft)) Render();
+        else shown = Minute;
+    }
+
+    void SetBase(DateOnly? date)
+    {
+        date = date == Today ? null : date;
+        if (date == fixedBase) return;
+        fixedBase = date;
+        Render();
+    }
+
+    void Base_Changed(object? s, SelectionChangedEventArgs e)
+    {
+        if (BaseBox.SelectedDate is { } d) SetBase(DateOnly.FromDateTime(d));
+    }
+    void BaseToday_Click(object s, RoutedEventArgs e) => SetBase(null);
+    void Work_Click(object s, RoutedEventArgs e) => new WorkWindow(store, fixedBase ?? Today) { Owner = this }.ShowDialog();
+
 
     void SyncNow()
     {
@@ -83,10 +131,13 @@ public partial class MainWindow : Window
 
     void Render()
     {
-        shownDay = Today;
+        shown = Minute;
+        var (basis, cal) = (fixedBase ?? Today, new WorkDays(store.Items));
+        BaseBox.SelectedDate = basis.ToDateTime(TimeOnly.MinValue);
+        BaseToday.IsEnabled = fixedBase is not null;
         TodayText.Text = DateTime.Now.ToString("M月d日 dddd", new CultureInfo("ja-JP"));
-        var rows = store.Items.Where(i => !i.Deleted).Select(i => new Row(i, shownDay, picking == i.IsMemo, selected.Contains(i.Id))).ToList();
-        var schedules = rows.Where(r => !r.Item.IsMemo).OrderBy(r => r.Days).ThenBy(r => r.Item.CreatedAt).ToList();
+        var rows = store.Items.Where(i => !i.Deleted && (i.IsMemo || i.IsSchedule)).Select(i => new Row(i, basis, fixedBase is null, cal, picking == i.IsMemo, selected.Contains(i.Id))).ToList();
+        var schedules = rows.Where(r => !r.Item.IsMemo).OrderBy(r => r.Days).ThenBy(r => r.Item.Time ?? TimeOnly.MinValue).ThenBy(r => r.Item.CreatedAt).ToList();
         var memos = rows.Where(r => r.Item.IsMemo).OrderByDescending(r => r.Item.CreatedAt).ToList();
         var upcoming = schedules.Where(r => !r.IsDone && !r.IsPast).ToList();
         var past = schedules.Where(r => !r.IsDone && r.IsPast).Reverse().ToList();
@@ -131,7 +182,7 @@ public partial class MainWindow : Window
 
     void Edit(Item? item, bool memo)
     {
-        var w = new EditWindow(item, memo) { Owner = this };
+        var w = new EditWindow(item, memo, fixedBase ?? Today) { Owner = this };
         if (w.ShowDialog() != true || w.Result is null) return;
         store.Put(w.Result);
         if (!w.Result.Deleted) return;

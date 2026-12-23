@@ -7,6 +7,10 @@
 - オフラインでも使えます。未保存の変更は端末に残り、次に接続した時に保存します。
 - 複数の端末で編集した時は、項目ごとに新しい方を残します。
 - 「選択」を押すと、予定や備忘録を複数選んで、まとめて完了・削除できます。
+- 予定は終日か、開始・終了の時刻つきで登録できます。
+- 残りは、暦の日数と出社日数の両方で表示します。出社日数は、基準日の翌日から予定の当日までを数えます。
+- 「出社日・休日」で、出社する曜日、祝日、会社休日、有休、休日の出社を設定できます。設定も全端末で共通です。
+- 「基準日」を変えると、その日から見た残りを表示します。「今日」で戻ります。開き直した時も今日に戻ります。
 
 | 場所 | 内容 |
 |---|---|
@@ -59,7 +63,7 @@ powershell -ExecutionPolicy Bypass -File serve.ps1 -Dummy   # ダミー版 http:
 - Windows アプリのテスト：ダミー版を起動して `dotnet run --project windows/Nokori.Test`
 - Windows アプリをダミーにつなぐ：`dist\Nokori.exe --dummy`
 
-保存データの形式と統合の規則は、`app/js/model.js` と `windows/Nokori/Core/Model.cs` で同じにしてください。
+保存データの形式と統合の規則は `app/js/model.js` と `windows/Nokori/Core/Model.cs` で、出社日と祝日の計算は `app/js/workdays.js` と `windows/Nokori/Core/WorkDays.cs` で同じにしてください。祝日は現在の祝日法から計算しているので、法律が変わった時は両方を直します。
 
 ## 注意
 
