@@ -24,6 +24,9 @@ public sealed class Credentials
     public string ClientSecret { get; set; } = "";
     public string RefreshToken { get; set; } = "";
     public string Email { get; set; } = "";
+    // IDだけの方式で使う。約1時間有効
+    public string AccessToken { get; set; } = "";
+    public DateTime ExpiresAt { get; set; }
 }
 
 public static partial class ClientFile
@@ -32,6 +35,19 @@ public static partial class ClientFile
     private static partial Regex IdPattern();
 
     public static bool IsClientId(string s) => IdPattern().IsMatch(s);
+
+    /// <summary>貼り付けられたクライアントIDを確かめる。Web 版の「他の端末用のリンク」でもよい</summary>
+    public static string ParseId(string input)
+    {
+        var s = input.Trim();
+        var at = s.IndexOf("#client=", StringComparison.Ordinal);
+        if (at >= 0) s = Uri.UnescapeDataString(s[(at + 8)..].Split('&')[0]);
+        s = s.Trim('\'', '"', '「', '」', ' ');
+        if (s == "") throw new InvalidDataException("クライアントIDを入力してください。");
+        if (s.StartsWith("GOCSPX-")) throw new InvalidDataException("これはクライアント シークレットです。「クライアント ID」のほうを貼り付けてください。");
+        if (!IsClientId(s)) throw new InvalidDataException("クライアントIDの形ではないようです。「.apps.googleusercontent.com」で終わる文字列を貼り付けてください。");
+        return s;
+    }
 
     /// <summary>Google Cloud からダウンロードした JSON を読む</summary>
     public static (string Id, string Secret) Parse(string json)

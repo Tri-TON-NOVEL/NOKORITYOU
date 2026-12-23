@@ -57,13 +57,16 @@ public partial class MainWindow : Window
     bool? picking; // 複数選択中の一覧（true=備忘録、false=スケジュール、null=選択していない）
     readonly HashSet<string> selected = [];
     bool closing;
-    bool loggingIn;
+    CancellationTokenSource? login; // ログイン中だけ入る
+    bool canceled;
+    bool starting = true;
 
     public MainWindow(Store store)
     {
         this.store = store;
         InitializeComponent();
         store.Changed += Render;
+        store.Changed += () => Dispatcher.BeginInvoke(ReconnectIfNeeded);
         undoTimer.Tick += (_, _) => HideUndo();
         dayTimer.Tick += (_, _) => { if (shownDay != Today) Render(); }; // 開いたまま日付が変わった時
         dayTimer.Start();
@@ -107,7 +110,7 @@ public partial class MainWindow : Window
         DoneBox.Header = $"完了 {done.Count}件";
 
         var known = store.Auth.Account.Email != "";
-        StatusText.Text = loggingIn ? "ブラウザーでログインしてください…" : store.State switch
+        StatusText.Text = login is not null ? "ブラウザーでログインしてください…" : store.State switch
         {
             SyncState.Unconfigured => "このPCだけに保存しています。「設定」からGoogleと連携できます",
             SyncState.LoginRequired => known ? "Googleへの再接続が必要です" : "このPCだけに保存しています",
@@ -117,12 +120,12 @@ public partial class MainWindow : Window
             SyncState.Error => $"同期できませんでした。{store.Detail}",
             _ => "",
         };
-        SyncButton.Visibility = Show(store.State is not (SyncState.Unconfigured or SyncState.Idle));
-        SyncButton.IsEnabled = !loggingIn && store.State != SyncState.Syncing;
-        SyncButton.Content = store.State == SyncState.LoginRequired ? (known ? "再接続" : "Googleでログイン") : "今すぐ同期";
-        SettingsButton.IsEnabled = !loggingIn;
+        SyncButton.Visibility = Show(login is not null || store.State is not (SyncState.Unconfigured or SyncState.Idle));
+        SyncButton.IsEnabled = login is not null || store.State != SyncState.Syncing;
+        SyncButton.Content = login is not null ? "やめる" : store.State == SyncState.LoginRequired ? (known ? "再接続" : "Googleでログイン") : "今すぐ同期";
+        SettingsButton.IsEnabled = login is null;
         LogoutButton.Visibility = Show(known);
-        LogoutButton.IsEnabled = SyncButton.IsEnabled;
+        LogoutButton.IsEnabled = login is null && store.State != SyncState.Syncing;
         LogoutButton.ToolTip = store.Auth.Account.Email;
     }
 
@@ -249,7 +252,8 @@ public partial class MainWindow : Window
 
     void Sync_Click(object s, RoutedEventArgs e)
     {
-        if (store.State == SyncState.LoginRequired) _ = LoginAsync();
+        if (login is not null) { canceled = true; login.Cancel(); }
+        else if (store.State == SyncState.LoginRequired) _ = LoginAsync();
         else SyncNow();
     }
 
@@ -258,26 +262,33 @@ public partial class MainWindow : Window
         if (new SettingsWindow(store.Auth) { Owner = this }.ShowDialog() == true) _ = LoginAsync();
     }
 
-    async Task LoginAsync()
+    /// <summary>IDだけの方式で許可が切れた時、起動直後か未保存の変更がある時だけ、ブラウザー経由で取り直す</summary>
+    void ReconnectIfNeeded()
     {
-        if (loggingIn) return;
-        loggingIn = true;
+        if (store.State != SyncState.LoginRequired || closing || login is not null || !store.Auth.CanReconnect) return;
+        if (!starting && !store.IsDirty) return;
+        starting = false;
+        _ = LoginAsync(true);
+    }
+
+    async Task LoginAsync(bool silent = false)
+    {
+        if (login is not null) return;
+        using var cts = login = new CancellationTokenSource(silent ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(5));
         Render();
         string? error = null;
-        try
-        {
-            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            await store.Auth.LoginAsync(cts.Token);
-        }
-        catch (OperationCanceledException) { error = "時間内にログインが終わりませんでした。もう一度お試しください。"; }
+        try { await store.Auth.LoginAsync(silent, cts.Token); }
+        catch (OperationCanceledException) { error = canceled ? null : "時間内にログインが終わりませんでした。もう一度お試しください。"; }
         catch (HttpRequestException) { error = "Googleに接続できませんでした。ネット接続を確認してください。"; }
         catch (LoginRequiredException) { error = "ログインを確認できませんでした。もう一度お試しください。"; }
         catch (Exception ex) { error = ex.Message; }
-        loggingIn = false;
-        Activate();
+        login = null;
+        canceled = false;
+        if (closing) return;
+        if (!silent) Activate();
         SyncNow();
         Render();
-        if (error is not null) MessageBox.Show(this, error, "のこり帳", MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (error is not null && !silent) MessageBox.Show(this, error, "のこり帳", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     void Logout_Click(object s, RoutedEventArgs e)

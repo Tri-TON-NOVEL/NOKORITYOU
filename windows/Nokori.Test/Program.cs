@@ -2,17 +2,26 @@
 using Nokori.Core;
 using System.Net.Http;
 
+// ブラウザーの代わり: 転送をたどり、戻り先のページと同じように結果を送り直す
+static async Task Browse(HttpClient h, string url)
+{
+    using var res = await h.GetAsync(url);
+    var end = res.RequestMessage!.RequestUri!;
+    var result = end.Fragment != "" ? end.Fragment[1..] : end.Query[1..];
+    await h.PostAsync(Auth.RedirectUri + "result", new StringContent(result));
+}
+
 // 画面の確認用: ダミー版アプリの保存場所に、ログイン済みの状態と見本データを作る
-if (args.Contains("--seed"))
+if (args.Contains("--seed") || args.Contains("--seed-id"))
 {
     using var h = new HttpClient();
     await h.GetStringAsync("http://localhost:5179/__dummy/reset");
     var folder = Path.Combine(Path.GetTempPath(), "Nokori-dummy");
     if (Directory.Exists(folder)) Directory.Delete(folder, true);
     var f = new LocalFiles(folder);
-    var au = new Auth(h, Endpoints.Dummy, f, url => _ = Task.Run(() => h.GetStringAsync(url)));
-    au.SetClient("123-abc.apps.googleusercontent.com", "secret");
-    await au.LoginAsync(CancellationToken.None);
+    var au = new Auth(h, Endpoints.Dummy, f, url => _ = Browse(h, url));
+    au.SetClient("123-abc.apps.googleusercontent.com", args.Contains("--seed-id") ? "" : "secret");
+    await au.LoginAsync(false, CancellationToken.None);
     var st = new Store(f, au, new Drive(h, Endpoints.Dummy));
     var t = DateOnly.FromDateTime(DateTime.Now);
     foreach (var (title, days, note) in new[] { ("大掃除", 0, "換気扇と窓"), ("年賀状を投函", 2, ""), ("車検", 45, "予約番号と車検証を持っていく"), ("運転免許の更新", 1240, ""), ("歯医者", -5, "") })
@@ -48,6 +57,8 @@ Eq("Web版と同じ形式", Model.Serialize(b), "{\"version\":1,\"items\":[{\"id
 const string Id = "123-abc.apps.googleusercontent.com";
 string Client(string kind, string uri) => $"{{\"{kind}\":{{\"client_id\":\"{Id}\",\"client_secret\":\"s\",\"redirect_uris\":[\"{uri}\"]}}}}";
 Eq("予定の完了を保存する", Model.Parse(Model.Serialize([s with { Done = true }]))[0].Done, true);
+Eq("IDの貼り付け", (ClientFile.ParseId($" {Id} "), ClientFile.ParseId($"https://x.test/#client={Id}")), (Id, Id));
+Eq("シークレットの貼り間違いを検出", Throws(() => ClientFile.ParseId("GOCSPX-abc")), "InvalidDataException");
 Eq("JSONを読む", ClientFile.Parse(Client("web", Auth.RedirectUri)), (Id, "s"));
 Eq("戻り先の登録漏れを検出", Throws(() => ClientFile.Parse(Client("web", "https://x.test/"))), "InvalidDataException");
 Eq("種類の間違いを検出", Throws(() => ClientFile.Parse(Client("installed", Auth.RedirectUri))), "InvalidDataException");
@@ -57,19 +68,20 @@ using var http = new HttpClient();
 Task Ctl(string p) => http.GetStringAsync("http://localhost:5179/__dummy/" + p);
 async Task<string> Dump() => await http.GetStringAsync("http://localhost:5179/__dummy/dump");
 await Ctl("reset");
+var opened = 0;
 var root = Path.Combine(Path.GetTempPath(), "nokori-test-" + Guid.NewGuid().ToString("N"));
 Store Open(string name)
 {
     var files = new LocalFiles(Path.Combine(root, name));
     // ブラウザーの代わりに、転送をたどって戻り先まで開く
-    var auth = new Auth(http, Endpoints.Dummy, files, url => _ = Task.Run(() => http.GetStringAsync(url)));
+    var auth = new Auth(http, Endpoints.Dummy, files, url => { opened++; _ = Browse(http, url); });
     return new Store(files, auth, new Drive(http, Endpoints.Dummy));
 }
-async Task Login(Store x)
+async Task Login(Store x, string secret = "secret", bool silent = false)
 {
-    x.Auth.SetClient(Id, "secret");
+    x.Auth.SetClient(Id, secret);
     using var cts = new CancellationTokenSource(10000);
-    await x.Auth.LoginAsync(cts.Token);
+    await x.Auth.LoginAsync(silent, cts.Token);
     await x.SyncAsync();
 }
 try
@@ -103,6 +115,29 @@ try
     Eq("再ログインで保存", (c.State, c.IsDirty, (await Dump()).Contains("\"done\":true")), (SyncState.Saved, false, true));
     c.Logout();
     Eq("ログアウト", (c.Items.Count, c.State), (0, SyncState.LoginRequired));
+    // クライアントIDだけの方式
+    await Ctl("reset");
+    var w = Open("idonly");
+    await Login(w, "");
+    w.Put(new Item { Id = "n", IsMemo = true, Title = "IDだけ", CreatedAt = 3 });
+    await w.SyncAsync();
+    Eq("IDだけで保存できる", (w.State, w.IsDirty, (await Dump()).Contains("IDだけ")), (SyncState.Saved, false, true));
+    var before = opened;
+    w = Open("idonly");
+    await w.SyncAsync();
+    Eq("1時間以内の再起動ではブラウザーを開かない", (w.State, opened - before), (SyncState.Saved, 0));
+    await Ctl("expire");
+    w.Put(new Item { Id = "n2", IsMemo = true, Title = "切れた後", CreatedAt = 4 });
+    await w.SyncAsync();
+    Eq("期限切れなら再接続を求め、変更は残す", (w.State, w.IsDirty, w.Auth.CanReconnect), (SyncState.LoginRequired, true, true));
+    await Login(w, "", true);
+    Eq("画面操作なしの再接続で保存", (w.State, w.IsDirty, (await Dump()).Contains("切れた後")), (SyncState.Saved, false, true));
+    await Ctl("expire");
+    await Ctl("deny?on=1");
+    await w.SyncAsync();
+    try { await Login(w, "", true); } catch (LoginFailedException) { }
+    Eq("再接続に失敗したら繰り返さない", w.Auth.CanReconnect, false);
+    await Ctl("reset");
     Eq("ログイン情報は平文で残らない", Directory.GetFiles(root, "account.bin", SearchOption.AllDirectories).Any(f => File.ReadAllText(f).Contains(Id)), false);
 }
 finally { Directory.Delete(root, true); }

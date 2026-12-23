@@ -14,7 +14,9 @@ public partial class SettingsWindow : Window
         this.auth = auth;
         InitializeComponent();
         UriBox.Text = Auth.RedirectUri;
-        CurrentText.Text = auth.IsConfigured ? $"登録済み：{auth.Account.ClientId}" : "まだ登録していません。";
+        IdBox.Text = auth.Account.ClientId;
+        SecretText.Text = auth.HasSecret ? "読み込み済みです。" : "まだ読み込んでいません。";
+        Loaded += (_, _) => IdBox.Focus();
     }
 
     void Clients_Click(object s, RoutedEventArgs e) => App.OpenUrl("https://console.cloud.google.com/auth/clients");
@@ -23,6 +25,22 @@ public partial class SettingsWindow : Window
     {
         try { Clipboard.SetText(UriBox.Text); CopyButton.Content = "コピーしました"; }
         catch (COMException) { UriBox.Focus(); UriBox.SelectAll(); } // 他のアプリがクリップボードを使用中
+    }
+
+    void Save_Click(object s, RoutedEventArgs e)
+    {
+        try
+        {
+            auth.SetClient(ClientFile.ParseId(IdBox.Text), null);
+            DialogResult = true;
+        }
+        catch (InvalidDataException ex) { Fail(ex.Message); }
+    }
+
+    void Fail(string message)
+    {
+        ErrorText.Text = message;
+        ErrorText.Visibility = Visibility.Visible;
     }
 
     void Pick_Click(object s, RoutedEventArgs e)
@@ -37,8 +55,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            ErrorText.Text = ex.Message;
-            ErrorText.Visibility = Visibility.Visible;
+            Fail(ex.Message);
         }
     }
 }
