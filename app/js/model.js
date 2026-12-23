@@ -29,8 +29,8 @@ function cleanItem(x) {
     note: String(x.note ?? ''),
     createdAt: Number.isFinite(x.createdAt) ? x.createdAt : x.updatedAt,
   };
-  if (item.type === 'memo') item.done = Boolean(x.done);
-  else {
+  item.done = Boolean(x.done);
+  if (item.type === 'schedule') {
     if (!isValidDate(x.date)) return null;
     item.date = x.date;
   }
@@ -80,8 +80,9 @@ export function view(data, now = new Date()) {
     .sort((a, b) => a.days - b.days || a.createdAt - b.createdAt);
   const memos = live.filter((x) => x.type === 'memo').sort((a, b) => b.createdAt - a.createdAt);
   return {
-    upcoming: schedules.filter((x) => x.days >= 0),
-    past: schedules.filter((x) => x.days < 0).reverse(),
+    upcoming: schedules.filter((x) => !x.done && x.days >= 0),
+    past: schedules.filter((x) => !x.done && x.days < 0).reverse(),
+    scheduleDone: schedules.filter((x) => x.done).reverse(),
     open: memos.filter((x) => !x.done),
     done: memos.filter((x) => x.done),
   };

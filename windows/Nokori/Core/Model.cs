@@ -25,8 +25,8 @@ public sealed record Item
         o["title"] = Title;
         o["note"] = Note;
         o["createdAt"] = CreatedAt;
-        if (IsMemo) o["done"] = Done;
-        else o["date"] = Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        o["done"] = Done;
+        if (!IsMemo) o["date"] = Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return o;
     }
 
@@ -42,7 +42,7 @@ public sealed record Item
         {
             Id = id, IsMemo = memo, UpdatedAt = updated, Date = date,
             Title = Str(o, "title") ?? "", Note = Str(o, "note") ?? "",
-            CreatedAt = Num(o, "createdAt") ?? updated, Done = memo && Flag(o, "done"),
+            CreatedAt = Num(o, "createdAt") ?? updated, Done = Flag(o, "done"),
         };
     }
 

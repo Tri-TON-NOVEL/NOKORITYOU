@@ -95,3 +95,12 @@ textarea { resize: vertical; }
 .copy input { flex: 1; min-width: 0; font-size: 14px; padding: 4px 10px; }
 .copy .btn { color: var(--ink); white-space: nowrap; }
 #settingsMsg:empty { display: none; }
+
+.headBtns { display: flex; gap: 8px; }
+.selbar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--bg); padding: 10px 0; }
+.selcount { font-weight: 600; margin-right: auto; }
+.list li.selected { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+.finished .days, .finished .days b { color: var(--sub); }
+.finished .days b { font-size: 20px; }
+.head { min-height: 52px; }
+@media (max-width: 759px) { .selcount { flex-basis: 100%; } }

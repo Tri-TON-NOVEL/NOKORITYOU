@@ -43,8 +43,8 @@ export function init({ onChange, mayLeave }) {
   canLeave = mayLeave;
 }
 
-export function save(item) {
-  data = put(data, item);
+export function save(...items) {
+  for (const item of items) data = put(data, item);
   revision += 1;
   localStorage.setItem(dirtyKey(owner), '1');
   persist();

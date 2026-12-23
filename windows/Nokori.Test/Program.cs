@@ -44,9 +44,10 @@ Eq("新しい編集を採用", Model.Merge([pc, phone], 400)[0].Title, "スマ�
 Eq("順序に依存しない", Model.Serialize(Model.Merge([pc, phone], 400)), Model.Serialize(Model.Merge([phone, pc], 400)));
 Eq("削除が伝わる", Model.Merge([phone, Model.Put(pc, s with { Deleted = true }, 500)], 600)[0].Deleted, true);
 Eq("壊れたデータを空扱いしない", Throws(() => Model.Parse("{\"broken\":1}")), "InvalidDataException");
-Eq("Web版と同じ形式", Model.Serialize(b), "{\"version\":1,\"items\":[{\"id\":\"a\",\"type\":\"schedule\",\"updatedAt\":100,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"date\":\"2026-12-25\"}]}");
+Eq("Web版と同じ形式", Model.Serialize(b), "{\"version\":1,\"items\":[{\"id\":\"a\",\"type\":\"schedule\",\"updatedAt\":100,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"done\":false,\"date\":\"2026-12-25\"}]}");
 const string Id = "123-abc.apps.googleusercontent.com";
 string Client(string kind, string uri) => $"{{\"{kind}\":{{\"client_id\":\"{Id}\",\"client_secret\":\"s\",\"redirect_uris\":[\"{uri}\"]}}}}";
+Eq("予定の完了を保存する", Model.Parse(Model.Serialize([s with { Done = true }]))[0].Done, true);
 Eq("JSONを読む", ClientFile.Parse(Client("web", Auth.RedirectUri)), (Id, "s"));
 Eq("戻り先の登録漏れを検出", Throws(() => ClientFile.Parse(Client("web", "https://x.test/"))), "InvalidDataException");
 Eq("種類の間違いを検出", Throws(() => ClientFile.Parse(Client("installed", Auth.RedirectUri))), "InvalidDataException");

@@ -37,17 +37,34 @@
   <section id="schedule" aria-labelledby="h-schedule">
     <div class="head">
       <h2 id="h-schedule">スケジュール</h2>
-      <button type="button" class="btn primary" data-add="schedule">予定を追加</button>
+      <div class="headBtns" data-normal="schedule"><button type="button" class="btn" data-select="schedule">選択</button>
+      <button type="button" class="btn primary" data-add="schedule">予定を追加</button></div>
+    </div>
+    <div class="selbar" data-bar="schedule" role="group" aria-label="選択した項目の操作" hidden>
+      <span class="selcount" role="status"></span>
+      <button type="button" class="btn small" data-act="all">すべて選択</button>
+      <button type="button" class="btn small" data-act="done">完了にする</button>
+      <button type="button" class="btn small danger" data-act="delete">削除</button>
+      <button type="button" class="btn small" data-act="end">選択をやめる</button>
     </div>
     <ul class="list" id="upcoming"></ul>
     <p class="empty" id="scheduleEmpty">これからの予定はありません。日付を決めて追加すると、残り日数の少ない順に並びます。</p>
     <details id="pastBox"><summary>過ぎた予定 <span id="pastCount"></span></summary><ul class="list" id="past"></ul></details>
+    <details id="scheduleDoneBox"><summary>完了 <span id="scheduleDoneCount"></span></summary><ul class="list" id="scheduleDone"></ul></details>
   </section>
 
   <section id="memo" aria-labelledby="h-memo">
     <div class="head">
       <h2 id="h-memo">備忘録</h2>
-      <button type="button" class="btn primary" data-add="memo">備忘録を追加</button>
+      <div class="headBtns" data-normal="memo"><button type="button" class="btn" data-select="memo">選択</button>
+      <button type="button" class="btn primary" data-add="memo">備忘録を追加</button></div>
+    </div>
+    <div class="selbar" data-bar="memo" role="group" aria-label="選択した項目の操作" hidden>
+      <span class="selcount" role="status"></span>
+      <button type="button" class="btn small" data-act="all">すべて選択</button>
+      <button type="button" class="btn small" data-act="done">完了にする</button>
+      <button type="button" class="btn small danger" data-act="delete">削除</button>
+      <button type="button" class="btn small" data-act="end">選択をやめる</button>
     </div>
     <ul class="list" id="open"></ul>
     <p class="empty" id="memoEmpty">未完了の備忘録はありません。日付の決まっていない用事を書き留めておけます。</p>

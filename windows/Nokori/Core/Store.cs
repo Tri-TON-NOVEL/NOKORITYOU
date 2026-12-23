@@ -41,9 +41,9 @@ public sealed class Store
         Changed?.Invoke();
     }
 
-    public void Put(Item item)
+    public void Put(params Item[] items)
     {
-        Items = Model.Put(Items, item);
+        foreach (var item in items) Items = Model.Put(Items, item);
         revision++;
         files.SetDirty(owner, true);
         files.SaveData(owner, Items);

@@ -33,4 +33,8 @@ eq('IDの空白と引用符を除く', parseClientId(` '${ID}' `), { id: ID });
 eq('リンクの貼り付け', parseClientId(`https://x.test/a/#client=${ID}`), { id: ID });
 eq('シークレットを拒否', parseClientId('GOCSPX-abc').id, undefined);
 eq('別の文字列を拒否', [parseClientId('abc').id, parseClientId('').id].filter(Boolean), []);
+const mix = { version: 1, items: [{ ...s, id: '1', done: true }, { ...s, id: '2' }] };
+eq('完了した予定は別枠', [view(mix, now).upcoming.map((i) => i.id), view(mix, now).scheduleDone.map((i) => i.id)], [['2'], ['1']]);
+eq('予定の完了を保存する', parseData(put(emptyData(), { ...s, done: true }, 1)).items[0].done, true);
+eq('以前の予定は未完了として読む', parseData({ version: 1, items: [{ ...s, updatedAt: 1 }] }).items[0].done, false);
 document.getElementById('out').textContent = out.join('\n');

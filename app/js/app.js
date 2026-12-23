@@ -7,8 +7,9 @@ const $ = (id) => document.getElementById(id);
 const editor = $('editor');
 const form = $('form');
 let editing = null;
-let undoItem = null;
+let undoItems = [];
 let toastTimer;
+let selection = null; // 複数選択中だけ { type, ids }
 
 const fmtDate = (s) => {
   const [y, m, d] = s.split('-').map(Number);
@@ -40,29 +41,101 @@ function rowBody(item) {
 }
 
 function row(item) {
+  const picking = selection?.type === item.type;
   const btn = el('button', 'row');
   btn.type = 'button';
-  btn.title = '編集';
   btn.dataset.id = item.id;
-  btn.addEventListener('click', () => openEditor(item.type, item));
   const li = el('li');
-  if (item.type === 'schedule') {
-    btn.append(daysLabel(item.days));
-    if (item.days < 0) li.className = 'past';
-    else if (item.days <= 3) li.className = item.days === 0 ? 'soon is-today' : 'soon';
+  const box = el('input');
+  box.type = 'checkbox';
+  box.dataset.check = item.id;
+  if (picking) {
+    // 選択中は、行のどこを押しても選択の切り替えになる
+    box.checked = selection.ids.has(item.id);
+    box.setAttribute('aria-label', `${item.title}を選択`);
+    box.addEventListener('change', () => toggleSelected(item.id));
+    btn.setAttribute('aria-pressed', String(box.checked));
+    btn.addEventListener('click', () => toggleSelected(item.id));
+    if (box.checked) li.classList.add('selected');
   } else {
-    const box = el('input');
-    box.type = 'checkbox';
     box.checked = item.done;
-    box.dataset.check = item.id;
     box.setAttribute('aria-label', `${item.title}を完了にする`);
     box.addEventListener('change', () => store.save({ ...item, done: box.checked }));
-    li.append(el('label', 'check', box));
-    if (item.done) li.className = 'finished';
+    btn.title = '編集';
+    btn.addEventListener('click', () => openEditor(item.type, item));
+  }
+  li.append(el('label', 'check', box));
+  if (item.done) li.classList.add('finished');
+  if (item.type === 'schedule') {
+    btn.append(daysLabel(item.days));
+    if (!item.done && item.days < 0) li.classList.add('past');
+    else if (!item.done && item.days <= 3) li.classList.add('soon');
+    if (!item.done && item.days === 0) li.classList.add('is-today');
   }
   btn.append(rowBody(item));
   li.append(btn);
   return li;
+}
+
+function toggleSelected(id) {
+  if (!selection.ids.delete(id)) selection.ids.add(id);
+  render();
+}
+
+function select(type) {
+  selection = type ? { type, ids: new Set() } : null;
+  render();
+}
+
+const selectedItems = () => store.getData().items.filter((x) => !x.deleted && selection.ids.has(x.id));
+
+const ACTIONS = {
+  // 折りたたんで見えていない項目は、知らずに消さないよう対象にしない
+  all() {
+    const lists = document.querySelectorAll(`#${selection.type} .list`);
+    const shown = [...lists].filter((l) => !l.closest('details:not([open])'));
+    const ids = shown.flatMap((l) => [...l.querySelectorAll('[data-id]')].map((b) => b.dataset.id));
+    const every = ids.length > 0 && ids.every((id) => selection.ids.has(id));
+    selection.ids = new Set(every ? [] : ids);
+    render();
+  },
+  done() {
+    const items = selectedItems();
+    const done = !items.every((x) => x.done);
+    const changed = items.filter((x) => x.done !== done);
+    selection = null;
+    store.save(...changed.map((x) => ({ ...x, done })));
+    showUndo(changed, `${changed.length}件を${done ? '完了にしました' : '未完了に戻しました'}`);
+  },
+  delete() {
+    const items = selectedItems();
+    selection = null;
+    store.save(...items.map((x) => ({ ...x, deleted: true })));
+    showUndo(items, `${items.length}件を削除しました`);
+  },
+  end: () => select(null),
+};
+
+function renderSelection() {
+  for (const b of document.querySelectorAll('[data-normal]')) b.hidden = selection?.type === b.dataset.normal;
+  for (const bar of document.querySelectorAll('[data-bar]')) {
+    bar.hidden = selection?.type !== bar.dataset.bar;
+    if (bar.hidden) continue;
+    const items = selectedItems();
+    bar.querySelector('.selcount').textContent = `${items.length}件を選択中`;
+    const done = bar.querySelector('[data-act=done]');
+    done.disabled = !items.length;
+    done.textContent = items.length && items.every((x) => x.done) ? '未完了に戻す' : '完了にする';
+    bar.querySelector('[data-act=delete]').disabled = !items.length;
+  }
+}
+
+function showUndo(items, text) {
+  undoItems = items;
+  $('toast').firstElementChild.textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 10000);
 }
 
 const STATUS = {
@@ -83,6 +156,12 @@ function render() {
   $('past').replaceChildren(...v.past.map(row));
   $('open').replaceChildren(...v.open.map(row));
   $('done').replaceChildren(...v.done.map(row));
+  $('scheduleDone').replaceChildren(...v.scheduleDone.map(row));
+  $('scheduleDoneBox').hidden = !v.scheduleDone.length;
+  $('scheduleDoneCount').textContent = `${v.scheduleDone.length}件`;
+  document.querySelector('[data-select=schedule]').hidden = !(v.upcoming.length + v.past.length + v.scheduleDone.length);
+  document.querySelector('[data-select=memo]').hidden = !(v.open.length + v.done.length);
+  renderSelection();
   if (id) document.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus();
   if (check) document.querySelector(`[data-check="${CSS.escape(check)}"]`)?.focus();
 
@@ -140,24 +219,33 @@ form.addEventListener('submit', (e) => {
 
 $('cancel').addEventListener('click', () => editor.close());
 $('del').addEventListener('click', () => {
-  undoItem = editing;
   editor.close();
-  store.save({ ...editing, deleted: true });
-  $('toast').firstElementChild.textContent = `「${undoItem.title}」を削除しました`;
-  $('toast').hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 8000);
+  const { days, ...item } = editing;
+  store.save({ ...item, deleted: true });
+  showUndo([item], `「${item.title}」を削除しました`);
 });
 $('toast').querySelector('button').addEventListener('click', () => {
   $('toast').hidden = true;
-  store.save(undoItem);
+  store.save(...undoItems);
 });
 // 入力中に見送った再接続を、閉じた後に行う
 editor.addEventListener('close', () => { if (store.getStatus().kind === 'login') store.sync(); });
 
 for (const b of document.querySelectorAll('[data-add]')) b.addEventListener('click', () => openEditor(b.dataset.add));
 
+for (const b of document.querySelectorAll('[data-select]')) {
+  b.addEventListener('click', () => {
+    select(b.dataset.select);
+    document.querySelector(`[data-bar=${b.dataset.select}] [data-act=all]`).focus();
+  });
+}
+for (const b of document.querySelectorAll('[data-act]')) b.addEventListener('click', () => ACTIONS[b.dataset.act]());
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && selection && !document.querySelector('dialog[open]')) select(null);
+});
+
 function showTab(name) {
+  if (selection && selection.type !== name && matchMedia('(max-width: 759px)').matches) select(null);
   document.body.dataset.tab = name;
   for (const b of document.querySelectorAll('[data-show]')) b.setAttribute('aria-pressed', String(b.dataset.show === name));
   localStorage.setItem('nokori.tab', name);

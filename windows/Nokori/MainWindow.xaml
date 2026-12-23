@@ -24,20 +24,27 @@
 
     <DataTemplate DataType="{x:Type local:Row}">
       <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+        <Border.Style>
+          <Style TargetType="Border">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/></DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
         <DockPanel>
-          <CheckBox DockPanel.Dock="Left" Visibility="{Binding CheckVisibility}" IsChecked="{Binding IsDone, Mode=OneWay}"
+          <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked, Mode=OneWay}"
                     Checked="Check_Changed" Unchecked="Check_Changed" VerticalAlignment="Center" MinWidth="0" Margin="8,0,0,0"
                     AutomationProperties.Name="{Binding CheckName}"/>
-          <Button Style="{StaticResource RowButton}" Click="Row_Click" ToolTip="編集" AutomationProperties.Name="{Binding FullName}">
+          <Button Style="{StaticResource RowButton}" Click="Row_Click" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding FullName}">
             <DockPanel>
-              <TextBlock DockPanel.Dock="Left" Width="112" Margin="0,0,20,0" TextAlignment="Right" VerticalAlignment="Center"
+              <TextBlock DockPanel.Dock="Left" Width="100" Margin="0,0,20,0" TextAlignment="Right" VerticalAlignment="Center"
                          Visibility="{Binding DaysVisibility}">
                 <TextBlock.Style>
                   <Style TargetType="TextBlock">
                     <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
                     <Style.Triggers>
                       <DataTrigger Binding="{Binding IsSoon}" Value="True"><Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/></DataTrigger>
-                      <DataTrigger Binding="{Binding IsPast}" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/></DataTrigger>
+                      <DataTrigger Binding="{Binding IsMuted}" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/></DataTrigger>
                     </Style.Triggers>
                   </Style>
                 </TextBlock.Style>
@@ -83,21 +90,46 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="32"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
       <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-          <Button DockPanel.Dock="Right" Content="予定を追加" Style="{StaticResource Accent}" Click="AddSchedule_Click"/>
-          <TextBlock Text="スケジュール" Style="{StaticResource H2}"/>
+          <StackPanel x:Name="ScheduleButtons" DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="ScheduleSelect" Content="選択" Style="{StaticResource Plain}" Click="Select_Click" Tag="Schedule"/>
+            <Button Content="予定を追加" Style="{StaticResource Accent}" Margin="8,0,0,0" Click="AddSchedule_Click"/>
+          </StackPanel>
+          <TextBlock Text="スケジュール" Style="{StaticResource H2}" Height="36" Padding="0,5,0,0"/>
+        </DockPanel>
+        <DockPanel x:Name="ScheduleBar" DockPanel.Dock="Top" Margin="0,0,0,10" Visibility="Collapsed">
+          <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button Content="すべて選択" Style="{StaticResource Plain}" Margin="0,0,6,6" Click="SelectAll_Click"/>
+            <Button x:Name="ScheduleDoneButton" Content="完了にする" Style="{StaticResource Plain}" Margin="0,0,6,6" Click="DoneSelected_Click"/>
+            <Button x:Name="ScheduleDeleteButton" Content="削除" Style="{StaticResource Plain}" Margin="0,0,6,6" Click="DeleteSelected_Click"/>
+            <Button Content="選択をやめる" Style="{StaticResource Plain}" Margin="0,0,0,6" Click="EndSelect_Click"/>
+          </WrapPanel>
+          <TextBlock x:Name="ScheduleCount" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
         </DockPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="0,0,12,0">
             <ItemsControl x:Name="Upcoming" Focusable="False"/>
             <TextBlock x:Name="ScheduleEmpty" Style="{StaticResource Sub}" Margin="8,16" Text="これからの予定はありません。日付を決めて追加すると、残り日数の少ない順に並びます。"/>
             <Expander x:Name="PastBox" Margin="0,16,0,0"><ItemsControl x:Name="Past" Focusable="False"/></Expander>
+            <Expander x:Name="ScheduleDoneBox" Margin="0,16,0,0"><ItemsControl x:Name="ScheduleDone" Focusable="False"/></Expander>
           </StackPanel>
         </ScrollViewer>
       </DockPanel>
       <DockPanel Grid.Column="2">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-          <Button DockPanel.Dock="Right" Content="備忘録を追加" Style="{StaticResource Accent}" Click="AddMemo_Click"/>
-          <TextBlock Text="備忘録" Style="{StaticResource H2}"/>
+          <StackPanel x:Name="MemoButtons" DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="MemoSelect" Content="選択" Style="{StaticResource Plain}" Click="Select_Click" Tag="Memo"/>
+            <Button Content="備忘録を追加" Style="{StaticResource Accent}" Margin="8,0,0,0" Click="AddMemo_Click"/>
+          </StackPanel>
+          <TextBlock Text="備忘録" Style="{StaticResource H2}" Height="36" Padding="0,5,0,0"/>
+        </DockPanel>
+        <DockPanel x:Name="MemoBar" DockPanel.Dock="Top" Margin="0,0,0,10" Visibility="Collapsed">
+          <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button Content="すべて選択" Style="{StaticResource Plain}" Margin="0,0,6,6" Click="SelectAll_Click"/>
+            <Button x:Name="MemoDoneButton" Content="完了にする" Style="{StaticResource Plain}" Margin="0,0,6,6" Click="DoneSelected_Click"/>
+            <Button x:Name="MemoDeleteButton" Content="削除" Style="{StaticResource Plain}" Margin="0,0,6,6" Click="DeleteSelected_Click"/>
+            <Button Content="選択をやめる" Style="{StaticResource Plain}" Margin="0,0,0,6" Click="EndSelect_Click"/>
+          </WrapPanel>
+          <TextBlock x:Name="MemoCount" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
         </DockPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="0,0,12,0">

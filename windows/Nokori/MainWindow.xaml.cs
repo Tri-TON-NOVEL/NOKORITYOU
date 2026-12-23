@@ -2,30 +2,46 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Nokori.Core;
 
 namespace Nokori;
 
-/// <summary>一覧の1行の表示内容</summary>
-public sealed class Row(Item item, DateOnly today)
+/// <summary>一覧の1行の表示内容。複数選択中は、チェックが「完了」ではなく「選択」を表す</summary>
+public sealed class Row(Item item, DateOnly today, bool picking, bool selected) : INotifyPropertyChanged
 {
     static readonly CultureInfo Ja = new("ja-JP");
     readonly int days = item.IsMemo ? 0 : Model.DaysUntil(item.Date, today);
+    bool selected = selected;
 
+    public event PropertyChangedEventHandler? PropertyChanged;
     public Item Item => item;
     public int Days => days;
+    public bool Picking => picking;
+    public bool IsSelected
+    {
+        get => selected;
+        set
+        {
+            selected = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsSelected)));
+            PropertyChanged?.Invoke(this, new(nameof(IsChecked)));
+        }
+    }
+    public bool IsChecked => picking ? selected : item.Done;
     public bool IsDone => item.Done;
     public bool IsPast => days < 0;
-    public bool IsSoon => !item.IsMemo && days is >= 0 and <= 3;
+    public bool IsMuted => IsPast || item.Done;
+    public bool IsSoon => !item.IsMemo && !item.Done && days is >= 0 and <= 3;
     public string Before => days > 0 ? "あと " : "";
     public string Number => days == 0 ? "今日" : Math.Abs(days).ToString();
     public string After => days > 0 ? " 日" : days < 0 ? " 日前" : "";
-    public double NumberSize => IsPast ? 20 : Math.Abs(days) >= 1000 ? 22 : 30;
+    public double NumberSize => IsMuted ? 20 : Math.Abs(days) >= 1000 ? 22 : 30;
     public string DateText => item.Date.ToString("yyyy年M月d日（ddd）", Ja);
-    public string CheckName => $"{item.Title}を完了にする";
+    public string Hint => picking ? "選択" : "編集";
+    public string CheckName => picking ? $"{item.Title}を選択" : $"{item.Title}を完了にする";
     public string FullName => item.IsMemo ? item.Title : $"{Before}{Number}{After} {item.Title} {DateText}";
-    public Visibility CheckVisibility => item.IsMemo ? Visibility.Visible : Visibility.Collapsed;
     public Visibility DaysVisibility => item.IsMemo ? Visibility.Collapsed : Visibility.Visible;
     public Visibility NoteVisibility => item.Note == "" ? Visibility.Collapsed : Visibility.Visible;
 }
@@ -33,11 +49,13 @@ public sealed class Row(Item item, DateOnly today)
 public partial class MainWindow : Window
 {
     readonly Store store;
-    readonly DispatcherTimer undoTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    readonly DispatcherTimer undoTimer = new() { Interval = TimeSpan.FromSeconds(10) };
     readonly DispatcherTimer dayTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     DateOnly shownDay;
     DateTime lastSync;
-    Item? undo;
+    Item[] undo = [];
+    bool? picking; // 複数選択中の一覧（true=備忘録、false=スケジュール、null=選択していない）
+    readonly HashSet<string> selected = [];
     bool closing;
     bool loggingIn;
 
@@ -66,14 +84,21 @@ public partial class MainWindow : Window
     {
         shownDay = Today;
         TodayText.Text = DateTime.Now.ToString("M月d日 dddd", new CultureInfo("ja-JP"));
-        var rows = store.Items.Where(i => !i.Deleted).Select(i => new Row(i, shownDay)).ToList();
+        var rows = store.Items.Where(i => !i.Deleted).Select(i => new Row(i, shownDay, picking == i.IsMemo, selected.Contains(i.Id))).ToList();
         var schedules = rows.Where(r => !r.Item.IsMemo).OrderBy(r => r.Days).ThenBy(r => r.Item.CreatedAt).ToList();
         var memos = rows.Where(r => r.Item.IsMemo).OrderByDescending(r => r.Item.CreatedAt).ToList();
-        var upcoming = schedules.Where(r => !r.IsPast).ToList();
-        var past = schedules.Where(r => r.IsPast).Reverse().ToList();
+        var upcoming = schedules.Where(r => !r.IsDone && !r.IsPast).ToList();
+        var past = schedules.Where(r => !r.IsDone && r.IsPast).Reverse().ToList();
+        var scheduleDone = schedules.Where(r => r.IsDone).Reverse().ToList();
         var open = memos.Where(r => !r.IsDone).ToList();
         var done = memos.Where(r => r.IsDone).ToList();
         (Upcoming.ItemsSource, Past.ItemsSource, Open.ItemsSource, Done.ItemsSource) = (upcoming, past, open, done);
+        ScheduleDone.ItemsSource = scheduleDone;
+        ScheduleDoneBox.Visibility = Show(scheduleDone.Count > 0);
+        ScheduleDoneBox.Header = $"完了 {scheduleDone.Count}件";
+        ScheduleSelect.Visibility = Show(schedules.Count > 0);
+        MemoSelect.Visibility = Show(memos.Count > 0);
+        RenderSelection();
         ScheduleEmpty.Visibility = Show(upcoming.Count == 0);
         MemoEmpty.Visibility = Show(open.Count == 0);
         PastBox.Visibility = Show(past.Count > 0);
@@ -109,8 +134,85 @@ public partial class MainWindow : Window
         if (w.ShowDialog() != true || w.Result is null) return;
         store.Put(w.Result);
         if (!w.Result.Deleted) return;
-        undo = item;
-        UndoText.Text = $"「{item!.Title}」を削除しました";
+        ShowUndo([item!], $"「{item!.Title}」を削除しました");
+    }
+
+    // ---- 複数選択 ----
+
+    IEnumerable<Item> SelectedItems => store.Items.Where(i => !i.Deleted && selected.Contains(i.Id));
+
+    void Toggle(Row r)
+    {
+        if (!selected.Remove(r.Item.Id)) selected.Add(r.Item.Id);
+        r.IsSelected = selected.Contains(r.Item.Id);
+        RenderSelection();
+    }
+
+    void SetPicking(bool? memo)
+    {
+        picking = memo;
+        selected.Clear();
+        Render();
+    }
+
+    void RenderSelection()
+    {
+        ScheduleButtons.Visibility = Show(picking != false);
+        MemoButtons.Visibility = Show(picking != true);
+        ScheduleBar.Visibility = Show(picking == false);
+        MemoBar.Visibility = Show(picking == true);
+        var items = SelectedItems.ToList();
+        ScheduleCount.Text = MemoCount.Text = $"{items.Count}件を選択中";
+        foreach (var b in new[] { ScheduleDoneButton, MemoDoneButton, ScheduleDeleteButton, MemoDeleteButton }) b.IsEnabled = items.Count > 0;
+        ScheduleDoneButton.Content = MemoDoneButton.Content = items.Count > 0 && items.All(i => i.Done) ? "未完了に戻す" : "完了にする";
+    }
+
+    void Select_Click(object s, RoutedEventArgs e) => SetPicking((string)((Button)s).Tag == "Memo");
+    void EndSelect_Click(object s, RoutedEventArgs e) => SetPicking(null);
+
+    /// <summary>折りたたんで見えていない項目は、知らずに消さないよう対象にしない</summary>
+    void SelectAll_Click(object s, RoutedEventArgs e)
+    {
+        var rows = new List<Row>();
+        void Add(ItemsControl list, Expander? box = null) { if (box?.IsExpanded != false) rows.AddRange(list.Items.OfType<Row>()); }
+        if (picking == true) { Add(Open); Add(Done, DoneBox); }
+        else { Add(Upcoming); Add(Past, PastBox); Add(ScheduleDone, ScheduleDoneBox); }
+        var every = rows.Count > 0 && rows.All(r => r.IsSelected);
+        selected.Clear();
+        if (!every) selected.UnionWith(rows.Select(r => r.Item.Id));
+        Render();
+    }
+
+    void DoneSelected_Click(object s, RoutedEventArgs e)
+    {
+        var items = SelectedItems.ToList();
+        var done = !items.All(i => i.Done);
+        var changed = items.Where(i => i.Done != done).ToArray();
+        SetPicking(null);
+        store.Put([.. changed.Select(i => i with { Done = done })]);
+        ShowUndo(changed, $"{changed.Length}件を{(done ? "完了にしました" : "未完了に戻しました")}");
+    }
+
+    void DeleteSelected_Click(object s, RoutedEventArgs e)
+    {
+        var items = SelectedItems.ToArray();
+        SetPicking(null);
+        store.Put([.. items.Select(i => i with { Deleted = true })]);
+        ShowUndo(items, $"{items.Length}件を削除しました");
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (e.Key != Key.Escape || picking is null) return;
+        SetPicking(null);
+        e.Handled = true;
+    }
+
+    void ShowUndo(Item[] items, string text)
+    {
+        undo = items;
+        UndoText.Text = text;
         UndoBar.Visibility = Visibility.Visible;
         undoTimer.Stop();
         undoTimer.Start();
@@ -125,16 +227,22 @@ public partial class MainWindow : Window
     void Undo_Click(object s, RoutedEventArgs e)
     {
         HideUndo();
-        if (undo is not null) store.Put(undo);
+        store.Put(undo);
     }
 
     static Row RowOf(object s) => (Row)((FrameworkElement)s).DataContext;
-    void Row_Click(object s, RoutedEventArgs e) => Edit(RowOf(s).Item, RowOf(s).Item.IsMemo);
+    void Row_Click(object s, RoutedEventArgs e)
+    {
+        if (RowOf(s).Picking) Toggle(RowOf(s));
+        else Edit(RowOf(s).Item, RowOf(s).Item.IsMemo);
+    }
     void Check_Changed(object s, RoutedEventArgs e)
     {
         // 一覧を描いた時の初期表示でも呼ばれるので、変わった時だけ保存する
-        var (item, done) = (RowOf(s).Item, ((CheckBox)s).IsChecked == true);
-        if (item.Done != done) store.Put(item with { Done = done });
+        var (row, on) = (RowOf(s), ((CheckBox)s).IsChecked == true);
+        if (row.IsChecked == on) return;
+        if (row.Picking) Toggle(row);
+        else store.Put(row.Item with { Done = on });
     }
     void AddSchedule_Click(object s, RoutedEventArgs e) => Edit(null, false);
     void AddMemo_Click(object s, RoutedEventArgs e) => Edit(null, true);
