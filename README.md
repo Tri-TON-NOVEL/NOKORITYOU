@@ -11,8 +11,11 @@
 
 ### 1. アプリを HTTPS で公開する
 
-スマホから使うには、`app` フォルダーの中身を静的サイトとして公開します。Cloudflare Pages や GitHub Pages などが使えます。
-公開後の URL（例 `https://nokori-xxxx.pages.dev/`）を控えます。
+このリポジトリは GitHub Pages で公開します。`main` が更新されるたびに、`app` フォルダーの中身が自動で公開されます。
+
+1. GitHub の「Settings」→「Pages」で、「Source」を **GitHub Actions** にする（最初の1回だけ）
+2. `main` を更新する。または「Actions」→「Pages」→「Run workflow」を押す
+3. 公開後の URL は `https://tri-ton-novel.github.io/NOKORITYOU/`
 
 URL を知っている人は画面を開けますが、見えるのはその人自身の Google アカウントのデータだけです。
 
