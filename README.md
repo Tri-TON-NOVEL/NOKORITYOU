@@ -65,4 +65,5 @@ powershell -ExecutionPolicy Bypass -File serve.ps1 -Dummy   # ダミー版 http:
 
 - ドライブの「アプリの管理」などからこのアプリのデータを削除すると、保存内容も消えます。
 - 別の Google Cloud プロジェクトのクライアント ID に変えると、以前のデータは見えなくなります。
+- `app/manifest.webmanifest` の `id` は変えないでください。同じサイトの他のアプリと重なると、アイコンから別のアプリが開きます。
 - `app` のファイルを増減した時は、`app/sw.js` の `FILES` と `CACHE` の番号も更新してください。
