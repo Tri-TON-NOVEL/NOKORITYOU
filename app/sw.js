@@ -1,8 +1,8 @@
 // アプリ本体だけを控えておき、オフラインでも開けるようにする。
 // 通信できる時は常に最新を取るので、更新は次に開いた時に反映される。
-const CACHE = 'nokori-v1';
+const CACHE = 'nokori-v2';
 const FILES = ['./', 'style.css', 'config.js', 'manifest.webmanifest', 'js/app.js', 'js/model.js',
-  'js/auth.js', 'js/store.js', 'js/drive.js', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/auth.js', 'js/clientid.js', 'js/store.js', 'js/drive.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE)

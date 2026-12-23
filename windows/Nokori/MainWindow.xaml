@@ -1,0 +1,120 @@
+<Window x:Class="Nokori.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Nokori"
+        Title="のこり帳" Width="1040" Height="720" MinWidth="720" MinHeight="420"
+        Style="{StaticResource Window}" WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <Style x:Key="RowButton" TargetType="Button">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" Background="Transparent" CornerRadius="6" Padding="8,12">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="B" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <DataTemplate DataType="{x:Type local:Row}">
+      <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+        <DockPanel>
+          <CheckBox DockPanel.Dock="Left" Visibility="{Binding CheckVisibility}" IsChecked="{Binding IsDone, Mode=OneWay}"
+                    Checked="Check_Changed" Unchecked="Check_Changed" VerticalAlignment="Center" MinWidth="0" Margin="8,0,0,0"
+                    AutomationProperties.Name="{Binding CheckName}"/>
+          <Button Style="{StaticResource RowButton}" Click="Row_Click" ToolTip="編集" AutomationProperties.Name="{Binding FullName}">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Left" Width="112" Margin="0,0,20,0" TextAlignment="Right" VerticalAlignment="Center"
+                         Visibility="{Binding DaysVisibility}">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsSoon}" Value="True"><Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/></DataTrigger>
+                      <DataTrigger Binding="{Binding IsPast}" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+                <Run Text="{Binding Before, Mode=OneWay}" FontSize="13"/><Run Text="{Binding Number, Mode=OneWay}" FontSize="{Binding NumberSize, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="{Binding After, Mode=OneWay}" FontSize="13"/>
+              </TextBlock>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding Item.Title}" TextWrapping="Wrap">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="FontWeight" Value="SemiBold"/>
+                      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsDone}" Value="True">
+                          <Setter Property="TextDecorations" Value="Strikethrough"/>
+                          <Setter Property="FontWeight" Value="Normal"/>
+                          <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding DateText}" Style="{StaticResource Sub}" Visibility="{Binding DaysVisibility}"/>
+                <TextBlock Text="{Binding Item.Note}" Style="{StaticResource Sub}" Visibility="{Binding NoteVisibility}"/>
+              </StackPanel>
+            </DockPanel>
+          </Button>
+        </DockPanel>
+      </Border>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Grid Margin="24,16,24,20">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,20" LastChildFill="False">
+      <TextBlock x:Name="TodayText" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <Button x:Name="LogoutButton" DockPanel.Dock="Right" Content="ログアウト" Style="{StaticResource Plain}" Margin="8,0,0,0" Click="Logout_Click"/>
+      <Button x:Name="SettingsButton" DockPanel.Dock="Right" Content="設定" Style="{StaticResource Plain}" Margin="8,0,0,0" Click="Settings_Click"/>
+      <Button x:Name="SyncButton" DockPanel.Dock="Right" Style="{StaticResource Plain}" Margin="12,0,0,0" Click="Sync_Click"/>
+      <TextBlock x:Name="StatusText" DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center" MaxWidth="360" AutomationProperties.LiveSetting="Polite"/>
+    </DockPanel>
+
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="32"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+          <Button DockPanel.Dock="Right" Content="予定を追加" Style="{StaticResource Accent}" Click="AddSchedule_Click"/>
+          <TextBlock Text="スケジュール" Style="{StaticResource H2}"/>
+        </DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="0,0,12,0">
+            <ItemsControl x:Name="Upcoming" Focusable="False"/>
+            <TextBlock x:Name="ScheduleEmpty" Style="{StaticResource Sub}" Margin="8,16" Text="これからの予定はありません。日付を決めて追加すると、残り日数の少ない順に並びます。"/>
+            <Expander x:Name="PastBox" Margin="0,16,0,0"><ItemsControl x:Name="Past" Focusable="False"/></Expander>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+      <DockPanel Grid.Column="2">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+          <Button DockPanel.Dock="Right" Content="備忘録を追加" Style="{StaticResource Accent}" Click="AddMemo_Click"/>
+          <TextBlock Text="備忘録" Style="{StaticResource H2}"/>
+        </DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="0,0,12,0">
+            <ItemsControl x:Name="Open" Focusable="False"/>
+            <TextBlock x:Name="MemoEmpty" Style="{StaticResource Sub}" Margin="8,16" Text="未完了の備忘録はありません。日付の決まっていない用事を書き留めておけます。"/>
+            <Expander x:Name="DoneBox" Margin="0,16,0,0" IsExpanded="True"><ItemsControl x:Name="Done" Focusable="False"/></Expander>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Grid>
+
+    <Border x:Name="UndoBar" Grid.Row="2" Visibility="Collapsed" Margin="0,12,0,0" Padding="16,8" CornerRadius="6" HorizontalAlignment="Center"
+            Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+      <StackPanel Orientation="Horizontal">
+        <TextBlock x:Name="UndoText" VerticalAlignment="Center" Margin="0,0,16,0" MaxWidth="480" TextTrimming="CharacterEllipsis"/>
+        <Button Content="元に戻す" Style="{StaticResource Plain}" Click="Undo_Click"/>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

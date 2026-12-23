@@ -4,9 +4,18 @@ import { GOOGLE_CLIENT_ID } from '../config.js';
 
 // アプリ専用の隠し領域だけを読み書きできる権限。通常のドライブのファイルには触れない
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-const K = { token: 'nokori.token', state: 'nokori.oauthState', email: 'nokori.email', tried: 'nokori.silentTried' };
+const K = { client: 'nokori.clientId', token: 'nokori.token', state: 'nokori.oauthState', email: 'nokori.email', tried: 'nokori.silentTried' };
 
-export const isConfigured = () => GOOGLE_CLIENT_ID.trim() !== '';
+/** 設定画面で登録したIDを優先し、なければ config.js の値を使う */
+export const getClientId = () => localStorage.getItem(K.client) || GOOGLE_CLIENT_ID.trim();
+export const isConfigured = () => getClientId() !== '';
+export const redirectUri = () => new URL('./', location.href).href.split(/[?#]/)[0];
+
+export function setClientId(id) {
+  if (id === getClientId()) return;
+  localStorage.setItem(K.client, id);
+  localStorage.removeItem(K.token); // 前のIDで得た許可は使えない
+}
 export const getEmail = () => localStorage.getItem(K.email);
 export const setEmail = (v) => localStorage.setItem(K.email, v);
 export const clearToken = () => localStorage.removeItem(K.token);
@@ -47,8 +56,8 @@ function go(prompt) {
   const state = crypto.randomUUID();
   localStorage.setItem(K.state, state);
   const q = new URLSearchParams({
-    client_id: GOOGLE_CLIENT_ID.trim(),
-    redirect_uri: new URL('./', location.href).href.split(/[?#]/)[0],
+    client_id: getClientId(),
+    redirect_uri: redirectUri(),
     response_type: 'token',
     scope: SCOPE,
     state,

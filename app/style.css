@@ -84,3 +84,14 @@ textarea { resize: vertical; }
   .row { gap: 14px; padding-left: 0; }
   .days { flex-basis: 80px; }
 }
+
+#settings { width: min(560px, calc(100vw - 32px)); }
+.hint { font-size: 14px; color: var(--sub); }
+.hint .btn { color: var(--ink); margin-top: 6px; display: block; }
+.steps { margin: 0; padding-left: 1.5em; display: grid; gap: 12px; }
+.steps a { color: var(--accent); font-weight: 600; }
+.steps li > span { display: block; font-size: 14px; color: var(--sub); }
+.steps li > .copy { display: flex; gap: 8px; margin-top: 6px; }
+.copy input { flex: 1; min-width: 0; font-size: 14px; padding: 4px 10px; }
+.copy .btn { color: var(--ink); white-space: nowrap; }
+#settingsMsg:empty { display: none; }

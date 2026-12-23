@@ -1,4 +1,5 @@
 // serve.ps1 を起動して http://localhost:5178/__test/ を開くと実行される
+import { parseClientId } from '/js/clientid.js';
 import { daysUntil, isValidDate, merge, parseData, put, view, emptyData } from '/js/model.js';
 const out = [];
 const eq = (name, a, b) => out.push(`${JSON.stringify(a) === JSON.stringify(b) ? 'OK' : `NG 実際:${JSON.stringify(a)} 期待:${JSON.stringify(b)}`} ${name}`);
@@ -27,4 +28,9 @@ eq('壊れた保存データを空扱いしない', threw, true);
 const v = view({ version: 1, items: [{ ...s, id: '1', date: '2027-01-01' }, { ...s, id: '2' }, { ...s, id: '3', date: '2026-12-01' }] }, now);
 eq('近い順', v.upcoming.map((i) => i.id), ['2', '1']);
 eq('過ぎた予定は別枠', v.past.map((i) => i.id), ['3']);
+const ID = '123-abc.apps.googleusercontent.com';
+eq('IDの空白と引用符を除く', parseClientId(` '${ID}' `), { id: ID });
+eq('リンクの貼り付け', parseClientId(`https://x.test/a/#client=${ID}`), { id: ID });
+eq('シークレットを拒否', parseClientId('GOCSPX-abc').id, undefined);
+eq('別の文字列を拒否', [parseClientId('abc').id, parseClientId('').id].filter(Boolean), []);
 document.getElementById('out').textContent = out.join('\n');

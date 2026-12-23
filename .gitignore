@@ -1,0 +1,6 @@
+dist/
+bin/
+obj/
+.vs/
+.claude/settings.local.json
+client_secret*.json

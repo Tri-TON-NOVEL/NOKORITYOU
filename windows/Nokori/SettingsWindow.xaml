@@ -1,0 +1,21 @@
+<Window x:Class="Nokori.SettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Googleとの連携" Width="560" SizeToContent="Height" ResizeMode="NoResize"
+        Style="{StaticResource Window}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <StackPanel Margin="24,16,24,24">
+    <TextBlock Style="{StaticResource Sub}" Text="Web版と同じクライアントIDを使います。まだ作っていない場合は、先にWeb版の「設定」の手順で作ってください。"/>
+    <TextBlock Margin="0,18,0,0" TextWrapping="Wrap">1. <Hyperlink Click="Clients_Click">クライアントの一覧</Hyperlink>で「のこり帳」のクライアントを開き、「承認済みのリダイレクト URI」に次のURLを追加して保存します。</TextBlock>
+    <DockPanel Margin="18,8,0,0">
+      <Button DockPanel.Dock="Right" x:Name="CopyButton" Content="コピー" Style="{StaticResource Plain}" Margin="8,0,0,0" Click="Copy_Click"/>
+      <TextBox x:Name="UriBox" IsReadOnly="True" AutomationProperties.Name="承認済みのリダイレクト URI"/>
+    </DockPanel>
+    <TextBlock Margin="0,18,0,0" TextWrapping="Wrap" Text="2. 同じ画面のクライアント シークレットの欄から JSON ファイルをダウンロードします。ダウンロードできない時は、シークレットを追加すると、その場でダウンロードできます。"/>
+    <TextBlock Margin="0,18,0,0" TextWrapping="Wrap" Text="3. ダウンロードした JSON ファイルを選ぶと、ブラウザーでログイン画面が開きます。"/>
+    <TextBlock x:Name="CurrentText" Style="{StaticResource Sub}" Margin="18,6,0,0"/>
+    <TextBlock x:Name="ErrorText" Foreground="{DynamicResource SystemFillColorCriticalBrush}" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+    <TextBlock Style="{StaticResource Sub}" Margin="0,18,0,0" Text="JSON ファイルにはシークレットが入っています。GitHubなどに公開しないでください。読み込んだ後は削除してかまいません。"/>
+    <DockPanel Margin="0,20,0,0" LastChildFill="False">
+      <Button DockPanel.Dock="Right" Content="JSON ファイルを選ぶ" Style="{StaticResource Accent}" Margin="8,0,0,0" Click="Pick_Click"/>
+      <Button DockPanel.Dock="Right" Content="閉じる" IsCancel="True" Style="{StaticResource Plain}"/>
+    </DockPanel>
+  </StackPanel>
+</Window>

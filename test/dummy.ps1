@@ -1,6 +1,9 @@
 # Fake Google (login + Drive appDataFolder) used by serve.ps1 -Dummy. In memory only, nothing leaves this PC.
 $script:files = [ordered]@{}
 $script:tokens = @{}
+$script:codes = @{}
+$script:refresh = @{}
+Add-Type -AssemblyName System.Web
 $script:denySilent = $false
 $script:nextId = 1
 
@@ -24,9 +27,34 @@ function Invoke-Dummy($ctx, [string]$path) {
   $method = $r.HttpMethod
   $q = $r.QueryString
   switch ($path) {
+    '/__dummy/token' {
+      $f = [Web.HttpUtility]::ParseQueryString((New-Object IO.StreamReader($r.InputStream, [Text.Encoding]::UTF8)).ReadToEnd())
+      if (-not $f['client_id'] -or -not $f['client_secret']) { Send-Text $ctx '{"error":"invalid_client"}' 401; return }
+      $extra = ''
+      if ($f['grant_type'] -eq 'authorization_code') {
+        $sha = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes("$($f['code_verifier'])"))
+        $want = [Convert]::ToBase64String($sha).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        if (-not $f['code'] -or $script:codes[$f['code']] -ne $want) { Send-Text $ctx '{"error":"invalid_grant"}' 400; return }
+        $script:codes.Remove($f['code'])
+        $rt = [Guid]::NewGuid().ToString('N'); $script:refresh[$rt] = $true
+        $extra = ",`"refresh_token`":`"$rt`""
+      } elseif (-not $f['refresh_token'] -or -not $script:refresh.ContainsKey($f['refresh_token'])) { Send-Text $ctx '{"error":"invalid_grant"}' 400; return }
+      $t = [Guid]::NewGuid().ToString('N'); $script:tokens[$t] = $true
+      Send-Text $ctx "{`"access_token`":`"$t`",`"expires_in`":3599,`"scope`":`"https://www.googleapis.com/auth/drive.appdata`"$extra}"
+      return
+    }
+    '/__dummy/revoke' { $script:tokens = @{}; $script:refresh = @{}; Send-Text $ctx '{}'; return }
+    '/__dummy/reset' { $script:files.Clear(); $script:tokens = @{}; $script:refresh = @{}; $script:denySilent = $false; Send-Text $ctx '{}'; return }
     '/__dummy/auth' {
       $state = [Uri]::EscapeDataString($q['state'])
-      if ($q['response_type'] -ne 'token' -or $q['client_id'] -ne 'dummy') { Send-Text $ctx 'bad request' 400; return }
+      if ($q['response_type'] -eq 'code') {
+        $c = [Guid]::NewGuid().ToString('N')
+        $script:codes[$c] = $q['code_challenge']
+        $ctx.Response.StatusCode = 302
+        $ctx.Response.Headers.Add('Location', "$($q['redirect_uri'])?code=$c&state=$state")
+        return
+      }
+      if ($q['response_type'] -ne 'token' -or -not $q['client_id']) { Send-Text $ctx 'bad request' 400; return }
       if ($q['prompt'] -eq 'none' -and ($script:denySilent -or $q['login_hint'] -ne 'dummy@example.com')) {
         $hash = "error=interaction_required&state=$state"
       } else {

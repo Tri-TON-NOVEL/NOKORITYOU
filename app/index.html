@@ -22,6 +22,7 @@
     <span id="status" role="status"></span>
     <button type="button" class="btn small" id="syncBtn"></button>
     <button type="button" class="link" id="logout" hidden>ログアウト</button>
+    <button type="button" class="link" id="openSettings">設定</button>
   </div>
 </header>
 
@@ -65,6 +66,30 @@
       <span class="gap"></span>
       <button type="button" class="btn" id="cancel">キャンセル</button>
       <button type="submit" class="btn primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <form id="settingsForm" method="dialog">
+    <h2 id="settingsTitle">Googleとの連携</h2>
+    <p class="hint">最初に1回だけ、Googleで「クライアントID」を作ります。リンクを上から順に開いて進めてください。</p>
+    <ol class="steps">
+      <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">プロジェクトを作る</a><span>名前は「のこり帳」など自由です。作成後、画面上部でそのプロジェクトを選びます。</span></li>
+      <li><a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API を有効にする</a><span>「有効にする」を押します。</span></li>
+      <li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">ログイン画面を登録する</a><span>「開始」を押し、アプリ名とメールアドレスを入れます。対象は「外部」です。</span></li>
+      <li><a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">アプリを公開する</a><span>「アプリを公開」を押します。公開しないと、7日ごとにログインし直しになります。</span></li>
+      <li><a href="https://console.cloud.google.com/auth/clients/create" target="_blank" rel="noopener">クライアントIDを作る</a><span>種類は「ウェブ アプリケーション」です。「承認済みのリダイレクト URI」に次の2つを追加します（2つ目はWindowsアプリ用です）。</span>
+        <span class="copy"><input id="redirectUri" readonly aria-label="承認済みのリダイレクト URI"><button type="button" class="btn small" id="copyUri">コピー</button></span>
+        <span class="copy"><input id="windowsUri" readonly value="http://localhost:53178/" aria-label="Windowsアプリ用のリダイレクト URI"><button type="button" class="btn small" id="copyWindowsUri">コピー</button></span></li>
+    </ol>
+    <label>クライアントID<input name="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx.apps.googleusercontent.com"></label>
+    <div id="shareBox" class="hint" hidden>他の端末では、このリンクを開くとIDの入力を省けます。<button type="button" class="btn small" id="copyShare">他の端末用のリンクをコピー</button></div>
+    <p class="hint" id="settingsMsg" role="status"></p>
+    <div class="actions">
+      <span class="gap"></span>
+      <button type="button" class="btn" id="settingsCancel">閉じる</button>
+      <button type="submit" class="btn primary">保存してログイン</button>
     </div>
   </form>
 </dialog>

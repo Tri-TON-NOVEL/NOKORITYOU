@@ -1,4 +1,5 @@
 import { view } from './model.js';
+import { parseClientId } from './clientid.js';
 import * as auth from './auth.js';
 import * as store from './store.js';
 
@@ -180,6 +181,53 @@ $('logout').addEventListener('click', () => {
   if (confirm(msg)) store.logout();
 });
 
+const settings = $('settings');
+const settingsForm = $('settingsForm');
+
+function openSettings(id = auth.getClientId()) {
+  $('redirectUri').value = auth.redirectUri();
+  settingsForm.elements.clientId.value = id;
+  $('shareBox').hidden = !auth.isConfigured();
+  $('settingsMsg').textContent = '';
+  if (!settings.open) settings.showModal();
+}
+
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    $('settingsMsg').textContent = 'コピーしました。';
+  } catch {
+    $('settingsMsg').textContent = `コピーできませんでした。手動でコピーしてください：${text}`;
+  }
+}
+
+$('openSettings').addEventListener('click', () => openSettings());
+$('settingsCancel').addEventListener('click', () => settings.close());
+$('copyUri').addEventListener('click', () => copy(auth.redirectUri()));
+$('copyWindowsUri').addEventListener('click', () => copy($('windowsUri').value));
+$('copyShare').addEventListener('click', () => copy(`${auth.redirectUri()}#client=${encodeURIComponent(auth.getClientId())}`));
+settingsForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const { id, error } = parseClientId(settingsForm.elements.clientId.value);
+  if (error) {
+    $('settingsMsg').textContent = error;
+    settingsForm.elements.clientId.focus();
+    return;
+  }
+  auth.setClientId(id);
+  auth.login();
+});
+settings.addEventListener('close', () => { if (store.getStatus().kind === 'login') store.sync(); });
+
+// 「他の端末用のリンク」で開いた時は、IDを入れた状態で設定画面を出す（保存は本人が押してから）
+function openFromLink() {
+  if (!location.hash.startsWith('#client=')) return;
+  const { id } = parseClientId(location.hash);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (id) openSettings(id);
+}
+addEventListener('hashchange', openFromLink);
+
 // 起動時・画面に戻った時に読み込み、離れる時に未保存があれば保存する
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
@@ -202,12 +250,14 @@ setInterval(() => {
 }, 30000);
 
 showTab(localStorage.getItem('nokori.tab') === 'memo' ? 'memo' : 'schedule');
-store.init({ onChange: render, mayLeave: () => !editor.open });
+store.init({ onChange: render, mayLeave: () => !document.querySelector('dialog[open]') });
 const back = auth.handleRedirect();
 if (back?.error === 'scope_denied') notice('保存の許可がオフになっています。もう一度ログインし、アプリデータへのアクセスを許可してください。');
 else if (back?.error === 'state_mismatch') notice('ログインを確認できませんでした。もう一度お試しください。');
-else if (!auth.isConfigured()) notice('Googleとの連携が未設定です。README.md の手順でクライアントIDを config.js に設定すると、クラウドに保存できます。');
+else if (!auth.isConfigured()) notice('Googleとの連携が未設定です。「設定」から連携すると、クラウドに保存して他の端末でも使えます。');
 render();
 store.sync();
+
+openFromLink();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

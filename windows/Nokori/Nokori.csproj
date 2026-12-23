@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Nokori</RootNamespace>
+    <AssemblyName>Nokori</AssemblyName>
+    <AssemblyTitle>のこり帳</AssemblyTitle>
+    <Product>のこり帳</Product>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>nokori.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>ja</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Resource Include="nokori.ico" />
+  </ItemGroup>
+</Project>

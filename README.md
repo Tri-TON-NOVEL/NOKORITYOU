@@ -1,71 +1,67 @@
 # のこり帳
 
-残り日数がわかるスケジュールと、チェックできる備忘録のアプリです。`app` フォルダーがアプリ本体で、ビルドは不要です。
+残り日数がわかるスケジュールと、チェックできる備忘録のアプリです。Web 版（PWA）と Windows アプリがあり、同じデータを使えます。
 
 - データは各自の Google ドライブの「アプリ専用領域」に保存します。ドライブの通常のファイルには触れません。
 - 起動時と画面に戻った時に読み込み、追加・変更・削除のたびに保存します。
 - オフラインでも使えます。未保存の変更は端末に残り、次に接続した時に保存します。
 - 複数の端末で編集した時は、項目ごとに新しい方を残します。
 
-## 使えるようにする手順
+| 場所 | 内容 |
+|---|---|
+| `app` | Web 版。`main` を更新すると <https://tri-ton-novel.github.io/NOKORITYOU/> に自動で公開されます |
+| `windows` | Windows アプリ（C# / WPF） |
+| `test`、`windows/Nokori.Test` | テストと、テスト用のダミーの Google |
 
-### 1. アプリを HTTPS で公開する
+## 使い始める
 
-このリポジトリは GitHub Pages で公開します。`main` が更新されるたびに、`app` フォルダーの中身が自動で公開されます。
+### 1. Google との連携（最初の1回だけ）
 
-1. GitHub の「Settings」→「Pages」で、「Source」を **GitHub Actions** にする（最初の1回だけ）
-2. `main` を更新する。または「Actions」→「Pages」→「Run workflow」を押す
-3. 公開後の URL は `https://tri-ton-novel.github.io/NOKORITYOU/`
+Web 版を開いて「**設定**」を押し、画面の手順に沿ってクライアント ID を作ります。最後にクライアント ID を貼り付けて「保存してログイン」を押します。
 
-URL を知っている人は画面を開けますが、見えるのはその人自身の Google アカウントのデータだけです。
+「承認済みのリダイレクト URI」には次の2つを登録します。末尾の `/` まで完全に一致させてください。
 
-### 2. Google Cloud で設定する
+- `https://tri-ton-novel.github.io/NOKORITYOU/`（Web 版）
+- `http://localhost:53178/`（Windows アプリ）
 
-1. <https://console.cloud.google.com/> でプロジェクトを作る
-2. 「API とサービス」→「ライブラリ」で **Google Drive API** を有効にする
-3. 「Google Auth Platform」（OAuth 同意画面）でアプリ名とメールアドレスを登録し、対象は「外部」にする
-4. 「データアクセス」でスコープ `https://www.googleapis.com/auth/drive.appdata` を追加する
-5. 「対象」の「テストユーザー」に、使う Google アカウントを追加する
-6. 「クライアント」で OAuth クライアント ID を作る
-   - 種類：**ウェブ アプリケーション**
-   - **承認済みのリダイレクト URI**：手順1の URL（末尾の `/` まで完全に一致させる）
-   - PC で試すなら `http://localhost:5178/` も追加する
+### 2. 他の端末
 
-動作を確認したら、「対象」から「本番環境」に公開すると、テストユーザーの登録や期限の制約がなくなります。
+設定画面の「他の端末用のリンクをコピー」で作ったリンクを開くと、クライアント ID の入力を省けます。
+iPhone でホーム画面に追加したアプリは、Safari と保存場所が別です。アプリの設定画面に、リンクかクライアント ID を貼り付けてください。
 
-### 3. クライアント ID を入れる
+全端末で入力を省きたい場合は、`app/config.js` にクライアント ID を書いて公開する方法もあります（公開されても問題ない値です）。
 
-`app/config.js` の `''` の中に貼り付け、公開先にも反映します。クライアント シークレットは使いません。
+### 3. Windows アプリ
 
-```js
-export const GOOGLE_CLIENT_ID = 'xxxx.apps.googleusercontent.com';
-```
+1. `windows/build.ps1` で `dist/Nokori.exe` を作る（作る PC には .NET 10 SDK が必要。使う PC には不要）
+2. Google Cloud のクライアントの画面で、JSON ファイルをダウンロードする
+3. アプリの「設定」でそのファイルを選び、ブラウザーでログインする
 
-### 4. インストールする
+JSON ファイルには**クライアント シークレット**が入っています。GitHub などに公開しないでください。アプリはシークレットとログイン情報を Windows の機能で暗号化し、`%APPDATA%\Nokori` に保存します。
 
-- **Windows**：Edge または Chrome で URL を開き、アドレスバーのインストールボタンを押す。スタートメニューから独立したウィンドウで起動できます
+### 4. PWA としてインストールする
+
+- **Windows**：Edge または Chrome で開き、アドレスバーのインストールボタンを押す
 - **Android**：Chrome のメニュー →「ホーム画面に追加」
 - **iPhone / iPad**：Safari の共有 →「ホーム画面に追加」
 
-## PC で試す
+## 開発
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File serve.ps1
+powershell -ExecutionPolicy Bypass -File serve.ps1          # 通常版   http://localhost:5178/
+powershell -ExecutionPolicy Bypass -File serve.ps1 -Dummy   # ダミー版 http://localhost:5179/
 ```
 
-<http://localhost:5178/> を開きます。<http://localhost:5178/__test/> ではデータ処理のテストが動きます。
+ダミー版は、ログインと保存先を PC 内のダミーに置き換えます。Google とは通信せず、サーバーを止めるとデータは消えます。
 
-### Google の設定なしで試す（ダミー）
+- Web 版のデータ処理のテスト：<http://localhost:5178/__test/>
+- Windows アプリのテスト：ダミー版を起動して `dotnet run --project windows/Nokori.Test`
+- Windows アプリをダミーにつなぐ：`dist\Nokori.exe --dummy`
 
-```powershell
-powershell -ExecutionPolicy Bypass -File serve.ps1 -Dummy
-```
-
-<http://localhost:5179/> を開くと、ログインと保存先が PC 内のダミーに置き換わります。Google とは通信しません。
-ダミーのクラウドのデータは、サーバーを止めると消えます。`app` フォルダーのファイルは変更しないので、クライアント ID を設定した後もそのまま使えます。
+保存データの形式と統合の規則は、`app/js/model.js` と `windows/Nokori/Core/Model.cs` で同じにしてください。
 
 ## 注意
 
-- Google アカウントの「サードパーティ製アプリ」や、ドライブの「アプリの管理」からこのアプリのデータを削除すると、保存内容も消えます。
-- 別のクライアント ID（別の Google Cloud プロジェクト）に変えると、以前のデータは見えなくなります。
-- アプリのファイルを増減した時は、`app/sw.js` の `FILES` と `CACHE` の番号も更新してください。
+- ドライブの「アプリの管理」などからこのアプリのデータを削除すると、保存内容も消えます。
+- 別の Google Cloud プロジェクトのクライアント ID に変えると、以前のデータは見えなくなります。
+- `app` のファイルを増減した時は、`app/sw.js` の `FILES` と `CACHE` の番号も更新してください。
