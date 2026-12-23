@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151a19" media="(prefers-color-scheme: dark)">
+<title>のこり帳</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body data-tab="schedule">
+<header class="top">
+  <h1>のこり帳</h1>
+  <p class="today" id="today"></p>
+  <div class="sync">
+    <span id="status" role="status"></span>
+    <button type="button" class="btn small" id="syncBtn"></button>
+    <button type="button" class="link" id="logout" hidden>ログアウト</button>
+  </div>
+</header>
+
+<p class="notice" id="notice" hidden></p>
+
+<nav class="tabs" aria-label="表示の切り替え">
+  <button type="button" data-show="schedule">スケジュール</button>
+  <button type="button" data-show="memo">備忘録</button>
+</nav>
+
+<main>
+  <section id="schedule" aria-labelledby="h-schedule">
+    <div class="head">
+      <h2 id="h-schedule">スケジュール</h2>
+      <button type="button" class="btn primary" data-add="schedule">予定を追加</button>
+    </div>
+    <ul class="list" id="upcoming"></ul>
+    <p class="empty" id="scheduleEmpty">これからの予定はありません。日付を決めて追加すると、残り日数の少ない順に並びます。</p>
+    <details id="pastBox"><summary>過ぎた予定 <span id="pastCount"></span></summary><ul class="list" id="past"></ul></details>
+  </section>
+
+  <section id="memo" aria-labelledby="h-memo">
+    <div class="head">
+      <h2 id="h-memo">備忘録</h2>
+      <button type="button" class="btn primary" data-add="memo">備忘録を追加</button>
+    </div>
+    <ul class="list" id="open"></ul>
+    <p class="empty" id="memoEmpty">未完了の備忘録はありません。日付の決まっていない用事を書き留めておけます。</p>
+    <details id="doneBox" open><summary>完了 <span id="doneCount"></span></summary><ul class="list" id="done"></ul></details>
+  </section>
+</main>
+
+<dialog id="editor" aria-labelledby="editorTitle">
+  <form id="form" method="dialog">
+    <h2 id="editorTitle"></h2>
+    <label>項目名<input name="title" required maxlength="100" autocomplete="off"></label>
+    <label id="dateField">日付<input name="date" type="date" min="1900-01-01" max="9999-12-31"></label>
+    <label>概要<textarea name="note" rows="4" maxlength="2000"></textarea></label>
+    <div class="actions">
+      <button type="button" class="btn danger" id="del">削除</button>
+      <span class="gap"></span>
+      <button type="button" class="btn" id="cancel">キャンセル</button>
+      <button type="submit" class="btn primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden><span></span><button type="button" class="link">元に戻す</button></div>
+</body>
+</html>
