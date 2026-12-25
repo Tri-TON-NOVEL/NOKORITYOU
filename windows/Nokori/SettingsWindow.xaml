@@ -1,8 +1,21 @@
 <Window x:Class="Nokori.SettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="設定" Width="520" SizeToContent="Height" ResizeMode="NoResize"
         Style="{StaticResource Window}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <!-- 画面の低いPCでも、下のボタンまで届くようにする -->
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
   <StackPanel Margin="24,16,24,24">
     <TextBlock Text="設定" Style="{StaticResource H2}"/>
+    <TextBlock Text="日数の数え方" FontWeight="SemiBold" Margin="0,14,0,8"/>
+    <WrapPanel>
+      <Label Target="{Binding ElementName=PaceBox}" Content="出社：週" VerticalAlignment="Center" Padding="0,0,6,0"/>
+      <ComboBox x:Name="PaceBox" Width="70" MinWidth="0" SelectionChanged="Pace_Changed" Margin="0,0,0,6" AutomationProperties.Name="週の出社日数"/>
+      <TextBlock Text="日" VerticalAlignment="Center" Margin="6,0,12,6"/>
+      <CheckBox x:Name="IncludeBox" Content="基準日も含める" MinWidth="0" Margin="0,0,12,6" Checked="Include_Changed" Unchecked="Include_Changed"/>
+      <Button Content="会社休日・有休…" Style="{StaticResource Plain}" Margin="0,0,0,6" Click="Work_Click"/>
+    </WrapPanel>
+    <TextBlock Style="{StaticResource Sub}" Text="変えるとすぐに反映します。"/>
+    <Separator Margin="0,14,0,0"/>
+    <TextBlock Text="ユーザーとGoogleとの連携" FontWeight="SemiBold" Margin="0,14,0,0"/>
     <Label Target="{Binding ElementName=UserBox}" Content="ユーザー名" Padding="0,14,0,4"/>
     <ComboBox x:Name="UserBox" IsEditable="True" HorizontalAlignment="Stretch"/>
     <Label x:Name="PasswordLabel" Target="{Binding ElementName=PasswordBox}" Content="パスワード（8文字以上）" Padding="0,14,0,4"/>
@@ -24,4 +37,5 @@
       <Button DockPanel.Dock="Right" Content="閉じる" IsCancel="True" Style="{StaticResource Plain}"/>
     </DockPanel>
   </StackPanel>
+  </ScrollViewer>
 </Window>

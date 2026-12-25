@@ -101,7 +101,6 @@ public partial class MainWindow : Window
     {
         this.store = store;
         InitializeComponent();
-        PaceBox.ItemsSource = new[] { 0, 0.5, 1, 2, 3, 4, 5 };
         store.Changed += Render;
         // 予定の編集中などに見つかった時は、その画面の手前に出す
         Window Front() => Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
@@ -140,21 +139,10 @@ public partial class MainWindow : Window
         if (BaseBox.SelectedDate is { } d) SetBase(DateOnly.FromDateTime(d));
     }
     void BaseToday_Click(object s, RoutedEventArgs e) => SetBase(null);
-    void Work_Click(object s, RoutedEventArgs e) => new WorkWindow(store, fixedBase ?? Today) { Owner = this }.ShowDialog();
 
     // ---- 数え方と並べ替え ----
 
     Item Prefs => new WorkDays(store.Items).Prefs;
-    void Pace_Changed(object s, SelectionChangedEventArgs e)
-    {
-        // 保存内容を表示した時にも呼ばれるので、変わった時だけ保存する
-        if (PaceBox.SelectedItem is double pace && pace != Prefs.Pace) store.Put(Prefs with { Pace = pace });
-    }
-    void Include_Changed(object s, RoutedEventArgs e)
-    {
-        var include = IncludeBox.IsChecked == true;
-        if (include != Prefs.Include) store.Put(Prefs with { Include = include });
-    }
     void Sort_Click(object s, RoutedEventArgs e)
     {
         var (key, now) = ((string)((Button)s).Tag, Prefs);
@@ -258,10 +246,8 @@ public partial class MainWindow : Window
         var (basis, cal) = (fixedBase ?? Today, new WorkDays(store.Items));
         BaseBox.SelectedDate = basis.ToDateTime(TimeOnly.MinValue);
         BaseToday.IsEnabled = fixedBase is not null;
-        PaceBox.SelectedItem = PaceBox.Items.OfType<double>().MinBy(p => Math.Abs(p - cal.Prefs.Pace));
-        IncludeBox.IsChecked = cal.Prefs.Include;
         RenderColumns(cal.Prefs);
-        Formula.Text = $"出社は、土日祝・会社休日・有休を除いた日数 × 週{cal.Prefs.Pace}日 ÷ 5 の概算です。「暫定」は、祝日がまだ公表されていない年です。";
+        Formula.Text = $"出社は、土日祝・会社休日・有休を除いた日数 × 週{cal.Prefs.Pace}日 ÷ 5 の概算です。{(cal.Prefs.Include ? "どの日数も、基準日を含めています。" : "")}「暫定」は、祝日がまだ公表されていない年です。";
         TodayText.Text = DateTime.Now.ToString("M月d日 dddd", new CultureInfo("ja-JP"));
         Row Make(Item i) => new(i, i.IsMemo ? default : cal.Count(basis, i.Date), cal.Official, picking == i.IsMemo, selected.Contains(i.Id));
         var live = store.Items.Where(i => !i.Deleted).ToList();
@@ -449,7 +435,7 @@ public partial class MainWindow : Window
 
     void Settings_Click(object s, RoutedEventArgs e)
     {
-        if (new SettingsWindow(store) { Owner = this }.ShowDialog() != true) return;
+        if (new SettingsWindow(store, fixedBase ?? Today) { Owner = this }.ShowDialog() != true) return;
         if (store.Auth.HasLogin) SyncNow();
         else _ = LoginAsync();
     }

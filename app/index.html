@@ -44,10 +44,6 @@
       <label for="baseDate">基準日</label>
       <input type="date" id="baseDate" min="1900-01-01" max="9999-12-31">
       <button type="button" class="btn small" id="baseToday">今日</button>
-      <span class="pace"><label for="pace">出社：週</label>
-        <select id="pace"><option>0</option><option>0.5</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>日</span>
-      <label class="inline"><input type="checkbox" id="include">基準日も含める</label>
-      <button type="button" class="btn small" id="openWork">会社休日・有休</button>
     </div>
     <div class="selbar" data-bar="schedule" role="group" aria-label="選択した項目の操作" hidden>
       <span class="selcount" role="status"></span>
@@ -132,8 +128,19 @@
 </dialog>
 
 <dialog id="settings" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">設定</h2>
+  <section class="count" aria-labelledby="h-count">
+    <h3 id="h-count">日数の数え方</h3>
+    <div class="countrow">
+      <span class="pace"><label for="pace">出社：週</label>
+        <select id="pace"><option>0</option><option>0.5</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>日</span>
+      <label class="inline"><input type="checkbox" id="include">基準日も含める</label>
+      <button type="button" class="btn small" id="openWork">会社休日・有休</button>
+    </div>
+    <p class="hint">変えるとすぐに反映します。</p>
+  </section>
   <form id="settingsForm" method="dialog">
-    <h2 id="settingsTitle">設定</h2>
+    <h3>ユーザーとGoogleとの連携</h3>
     <label>ユーザー名<input name="user" maxlength="30" autocomplete="off" list="users"></label>
     <datalist id="users"></datalist>
     <label>パスワード（8文字以上）<input name="password" type="password" autocomplete="current-password"></label>

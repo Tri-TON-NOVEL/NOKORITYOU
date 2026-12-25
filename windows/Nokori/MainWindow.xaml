@@ -144,11 +144,6 @@
           <Label Target="{Binding ElementName=BaseBox}" Content="基準日" VerticalAlignment="Center" Padding="0,0,8,0"/>
           <DatePicker x:Name="BaseBox" Width="146" SelectedDateFormat="Short" SelectedDateChanged="Base_Changed" Margin="0,0,0,6"/>
           <Button x:Name="BaseToday" Content="今日" Style="{StaticResource Plain}" Margin="6,0,12,6" Click="BaseToday_Click"/>
-          <Label Target="{Binding ElementName=PaceBox}" Content="出社：週" VerticalAlignment="Center" Padding="0,0,6,0"/>
-          <ComboBox x:Name="PaceBox" Width="70" MinWidth="0" SelectionChanged="Pace_Changed" Margin="0,0,0,6" AutomationProperties.Name="週の出社日数"/>
-          <TextBlock Text="日" VerticalAlignment="Center" Margin="6,0,12,6"/>
-          <CheckBox x:Name="IncludeBox" Content="基準日も含める" MinWidth="0" Margin="0,0,12,6" Checked="Include_Changed" Unchecked="Include_Changed"/>
-          <Button Content="会社休日・有休" Style="{StaticResource Plain}" Margin="0,0,0,6" Click="Work_Click"/>
         </WrapPanel>
         <DockPanel x:Name="ScheduleBar" DockPanel.Dock="Top" Margin="0,0,0,10" Visibility="Collapsed">
           <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">

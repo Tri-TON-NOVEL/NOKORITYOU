@@ -98,7 +98,6 @@ textarea { resize: vertical; }
 .basebar label:not(.inline) { display: block; }
 .basebar input { font-size: 16px; min-height: 36px; padding: 2px 8px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .basebar.moved input { border-color: var(--soon); color: var(--soon); font-weight: 600; }
-#openWork { margin-left: auto; }
 #baseToday[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
 .inline { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; color: var(--ink); min-height: 36px; }
@@ -125,8 +124,10 @@ legend { font-size: 14px; color: var(--sub); padding: 0; margin-bottom: 4px; }
 #work { max-height: calc(100dvh - 24px); overflow: auto; }
 .basebar { gap: 8px 12px; }
 .pace { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--sub); }
-.basebar .inline { font-size: 14px; }
-.basebar .inline input { min-height: 0; }
+#settings h3 { margin: 0; font-size: 16px; }
+.count { display: grid; gap: 8px; margin: 16px 0 24px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.countrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.countrow .inline { font-size: 14px; }
 select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 2px 6px; }
 .cols { display: grid; grid-template-columns: auto 1fr repeat(3, 84px); column-gap: 4px; padding: 0 8px 0 88px; }
 .cols button { border: 0; background: none; padding: 6px 0; font-size: 13px; color: var(--sub); text-align: right; white-space: nowrap; }
@@ -161,7 +162,6 @@ form .inline input { width: 20px; padding: 0; }
 @media (max-width: 759px) {
   .cols { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 0; }
   .cols button, .cols button:nth-child(-n+2) { padding: 8px 0; }
-  #openWork { margin-left: 0; }
   #schedule .check { flex-basis: 34px; }
   .star { flex-basis: 34px; }
   #upcoming .row { flex-wrap: wrap; padding-left: 4px; }

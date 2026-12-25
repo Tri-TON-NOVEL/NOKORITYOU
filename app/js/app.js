@@ -272,7 +272,7 @@ function render() {
   }
   $('pace').value = String(v.prefs.pace);
   $('include').checked = v.prefs.include;
-  $('formula').textContent = `出社は、土日祝・会社休日・有休を除いた日数 × 週${v.prefs.pace}日 ÷ 5 の概算です。「暫定」は、祝日がまだ公表されていない年です。`;
+  $('formula').textContent = `出社は、土日祝・会社休日・有休を除いた日数 × 週${v.prefs.pace}日 ÷ 5 の概算です。${v.prefs.include ? 'どの日数も、基準日を含めています。' : ''}「暫定」は、祝日がまだ公表されていない年です。`;
   $('open').hidden = !v.open.length;
   $('memoEmpty').hidden = v.open.length > 0;
 
