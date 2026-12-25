@@ -2,13 +2,21 @@ using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Nokori.Core;
 
-/// <summary>予定・備忘録・出社する曜日・日ごとの休みのうちの1件。保存形式は Web 版（app/js/model.js）と同じ</summary>
-public sealed record Item
+/// <summary>期日前の表示の1段階。締め切りまでの残りが Amount 日（時間）以下になったら、行の色を変える</summary>
+public sealed record Stage(bool On, double Amount, bool Hours, bool Background, string Color)
 {
-    static readonly string[] Types = ["schedule", "memo", "work", "dayoff"];
+    public double Limit => Amount * (Hours ? 1 : 24);
+}
+
+/// <summary>予定・備忘録・設定・日ごとの休みなどのうちの1件。保存形式は Web 版（app/js/model.js）と同じ</summary>
+public sealed partial record Item
+{
+    static readonly string[] Types = ["schedule", "memo", "work", "dayoff", "prefs", "holidays"];
+    public static readonly string[] Sorts = ["title", "date", "total", "business", "office"];
 
     public required string Id { get; init; }
     public string Type { get; init; } = "schedule";
@@ -21,16 +29,20 @@ public sealed record Item
     public long CreatedAt { get; init; }
     public bool Done { get; init; }
     public DateOnly Date { get; init; }
-    public DateOnly? EndDate { get; init; }  // 1日だけなら null
     public TimeOnly? Time { get; init; }     // 終日なら null
-    public TimeOnly? EndTime { get; init; }
-    public string Kind { get; init; } = "";  // dayoff: company / paid / work
-    public int Weekdays { get; init; }       // work: 日曜を最下位にしたビット
-    public bool Holidays { get; init; }      // work: 祝日を休みにする
+    public Stage[]? Stages { get; init; }    // 期日前の表示。使っていなければ null
+    public int? Pin { get; init; }           // ★固定の順番
+    public string Kind { get; init; } = "";  // dayoff: company / paid（以前の版の work も残す）
+    public int Weekdays { get; init; }       // work（以前の版）: 日曜を最下位にしたビット
+    public bool Holidays { get; init; }      // work（以前の版）
+    public double Pace { get; init; } = 2;   // prefs: 週の出社日数
+    public bool Include { get; init; }       // prefs: 基準日も含める
+    public string Sort { get; init; } = "date"; // prefs
+    public bool Desc { get; init; }          // prefs
+    public DateOnly[] Days { get; init; } = []; // holidays: 公式CSVの1年分の祝日
 
-    public DateOnly LastDate => EndDate ?? Date;
-    public DateTime Start => Date.ToDateTime(Time ?? TimeOnly.MinValue);
-    public DateTime End => LastDate.ToDateTime(EndTime ?? TimeOnly.MinValue);
+    /// <summary>締め切りの日時。終日はその日の終わりまで</summary>
+    public DateTime Deadline => Date.ToDateTime(Time ?? new TimeOnly(23, 59));
 
     static string Text(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static string Text(TimeOnly t) => t.ToString("HH:mm", CultureInfo.InvariantCulture);
@@ -51,18 +63,30 @@ public sealed record Item
             o["kind"] = Kind;
             return o;
         }
+        if (Type == "prefs")
+        {
+            o["pace"] = Pace;
+            o["include"] = Include;
+            o["sort"] = Sort;
+            o["desc"] = Desc;
+            return o;
+        }
+        if (Type == "holidays")
+        {
+            o["days"] = new JsonArray([.. Days.Select(d => (JsonNode)Text(d))]);
+            return o;
+        }
         o["title"] = Title;
         o["note"] = Note;
         o["createdAt"] = CreatedAt;
         o["done"] = Done;
         if (!IsSchedule) return o;
         // 並び順は Web 版と同じにする（理由は model.js の cleanItem）
-        if (EndDate is { } ed && ed > Date) o["endDate"] = Text(ed);
-        if (Time is { } t)
-        {
-            o["endTime"] = Text(EndTime ?? t);
-            o["time"] = Text(t);
-        }
+        if (Time is { } t) o["time"] = Text(t);
+        if (Stages is { } stages)
+            o["stages"] = new JsonArray([.. stages.Select(s => (JsonNode)new JsonObject
+                { ["on"] = s.On, ["amount"] = s.Amount, ["hours"] = s.Hours, ["bg"] = s.Background, ["color"] = s.Color })]);
+        if (Pin is { } pin) o["pin"] = pin;
         o["date"] = Text(Date);
         return o;
     }
@@ -84,6 +108,18 @@ public sealed record Item
         if (type == "dayoff")
             return Day(o, "day") is { } day && Str(o, "kind") is ("company" or "paid" or "work") and var kind
                 ? item with { Date = day, Kind = kind } : null;
+        if (type == "prefs")
+            return item with
+            {
+                Pace = Real(o, "pace") is { } p ? Math.Clamp(Math.Floor(p * 2 + 0.5) / 2, 0, 5) : 2, Include = Flag(o, "include"),
+                Sort = Str(o, "sort") is { } sort && Sorts.Contains(sort) ? sort : "date", Desc = Flag(o, "desc"),
+            };
+        if (type == "holidays")
+        {
+            var days = (o["days"] as JsonArray ?? []).Select(n => n is JsonValue v && v.TryGetValue(out string? s) ? ParseDay(s) : null)
+                .OfType<DateOnly>().Where(d => id == $"holidays:{d.Year}").Distinct().Order().ToArray();
+            return days.Length > 0 ? item with { Days = days } : null;
+        }
         item = item with
         {
             Title = Str(o, "title") ?? "", Note = Str(o, "note") ?? "",
@@ -91,21 +127,40 @@ public sealed record Item
         };
         if (type == "memo") return item;
         if (Day(o, "date") is not { } date) return null;
-        var (endDate, time, endTime) = (Day(o, "endDate"), Clock(o, "time"), Clock(o, "endTime"));
-        if (endDate <= date) endDate = null;
-        if (time is null) endTime = null;
-        else if (endTime is null || endDate is null && endTime < time) endTime = time;
-        return item with { Date = date, EndDate = endDate, Time = time, EndTime = endTime };
+        // 締め切りは1つ。以前の版で期間のあった予定は、終わりを締め切りにする
+        var (time, end) = (Clock(o, "time"), Day(o, "endDate") is { } e && e > date ? Day(o, "endDate") : null);
+        if (time is not null && end is not null) time = Clock(o, "endTime") ?? time;
+        return item with
+        {
+            Date = end ?? date, Time = time, Stages = CleanStages((o["stages"] as JsonArray ?? []).Select(ReadStage).OfType<Stage>()),
+            Pin = Real(o, "pin") is { } pin && pin == Math.Floor(pin) && Math.Abs(pin) < int.MaxValue ? (int)pin : null,
+        };
     }
 
-    static DateOnly? Day(JsonObject o, string k) =>
-        DateOnly.TryParseExact(Str(o, k), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
+    /// <summary>有効な段階が1つもなければ保存しない</summary>
+    public static Stage[]? CleanStages(IEnumerable<Stage> list)
+    {
+        var stages = list.Where(s => s.Amount is >= 0 and <= 100000 && ColorPattern().IsMatch(s.Color)).Take(3)
+            .Select(s => s with { Amount = Math.Floor(s.Amount * 10 + 0.5) / 10, Color = s.Color.ToLowerInvariant() }).ToArray();
+        return stages.Any(s => s.On) ? stages : null;
+    }
+
+    static Stage? ReadStage(JsonNode? n) => n is JsonObject s && Real(s, "amount") is { } amount && Str(s, "color") is { } color
+        ? new(Flag(s, "on"), amount, Flag(s, "hours"), Flag(s, "bg"), color) : null;
+
+    [GeneratedRegex("^#[0-9a-f]{6}$", RegexOptions.IgnoreCase)]
+    private static partial Regex ColorPattern();
+
+    static DateOnly? ParseDay(string? s) =>
+        DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
+    static double? Real(JsonObject o, string k) =>
+        o[k] is JsonValue v && v.GetValueKind() == JsonValueKind.Number ? double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture) : null;
+    static DateOnly? Day(JsonObject o, string k) => ParseDay(Str(o, k));
     static TimeOnly? Clock(JsonObject o, string k) =>
         TimeOnly.TryParseExact(Str(o, k), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
     static string? Str(JsonObject o, string k) => o[k] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
     static bool Flag(JsonObject o, string k) => o[k] is JsonValue v && v.TryGetValue(out bool b) && b;
-    static long? Num(JsonObject o, string k) =>
-        o[k] is JsonValue v && v.GetValueKind() == JsonValueKind.Number ? (long)double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture) : null;
+    static long? Num(JsonObject o, string k) => (long?)Real(o, k);
 }
 
 public static class Model
@@ -151,15 +206,59 @@ public static class Model
         return [.. items.Where(x => x.Id != item.Id), next];
     }
 
-    public static int DaysUntil(DateOnly date, DateOnly today) => date.DayNumber - today.DayNumber;
+    /// <summary>今の時点で当てはまる、締め切りに一番近い段階</summary>
+    public static Stage? ActiveStage(Item item, DateTime now) =>
+        item.Stages?.Where(s => s.On && (item.Deadline - Minute(now)).TotalHours <= s.Limit).MinBy(s => s.Limit);
 
-    /// <summary>今日の時刻つき予定の、残り時間か状態</summary>
+    public static bool IsExpired(Item item, DateTime now) => item.Deadline < Minute(now);
+
+    static DateTime Minute(DateTime t) => new(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0);
+
+    static IEnumerable<Item> Pinned(IEnumerable<Item> items) =>
+        items.Where(i => i is { IsSchedule: true, Deleted: false, Done: false, Pin: not null }).OrderBy(i => i.Pin).ThenBy(i => i.CreatedAt);
+
+    /// <summary>★固定を先に、残りを設定の順に並べる</summary>
+    public static List<Item> Order(IEnumerable<Item> items, WorkDays cal, DateOnly baseDate)
+    {
+        var open = items.Where(i => i is { IsSchedule: true, Deleted: false, Done: false }).ToList();
+        var counts = open.ToDictionary(i => i.Id, i => cal.Count(baseDate, i.Date));
+        var ja = StringComparer.Create(CultureInfo.GetCultureInfo("ja-JP"), false);
+        int Compare(Item a, Item b)
+        {
+            var (x, y) = (counts[a.Id], counts[b.Id]);
+            return cal.Prefs.Sort switch
+            {
+                "title" => ja.Compare(a.Title, b.Title),
+                "total" => x.Total.CompareTo(y.Total),
+                "business" => (x.Business ?? int.MaxValue).CompareTo(y.Business ?? int.MaxValue),
+                "office" => (x.Office ?? int.MaxValue).CompareTo(y.Office ?? int.MaxValue),
+                _ => a.Deadline.CompareTo(b.Deadline) is var c and not 0 ? c : a.CreatedAt.CompareTo(b.CreatedAt),
+            };
+        }
+        var value = Comparer<Item>.Create((a, b) => cal.Prefs.Desc ? Compare(b, a) : Compare(a, b));
+        return [.. Pinned(open), .. open.Where(i => i.Pin is null).OrderBy(i => i, value).ThenBy(i => i.Deadline).ThenBy(i => i.CreatedAt)];
+    }
+
+    /// <summary>★の付け外し。付けた時は★の最後に入る</summary>
+    public static Item TogglePin(IEnumerable<Item> items, Item item) =>
+        item with { Pin = item.Pin is null ? Pinned(items).Select(i => i.Pin!.Value).Append(0).Max() + 1 : null };
+
+    /// <summary>★どうしの並べ替え。順番の変わった項目だけを返す</summary>
+    public static Item[] MovePin(IEnumerable<Item> items, string id, string targetId, bool after)
+    {
+        var list = Pinned(items).ToList();
+        if (id == targetId || list.Find(i => i.Id == id) is not { } source || list.All(i => i.Id != targetId)) return [];
+        list.Remove(source);
+        list.Insert(list.FindIndex(i => i.Id == targetId) + (after ? 1 : 0), source);
+        return [.. list.Select((x, i) => (Item: x, Pin: i + 1)).Where(x => x.Item.Pin != x.Pin).Select(x => x.Item with { Pin = x.Pin })];
+    }
+
+    /// <summary>今日が締め切りの、時刻つきの予定の残り時間</summary>
     public static string TimeLeft(Item item, DateTime now)
     {
-        if (item.Time is null) return "";
-        now = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0);
-        if (now >= item.Start) return now < item.End ? "進行中" : "終了";
-        var left = item.Start - now;
+        now = Minute(now);
+        if (item.Time is null || item.Date != DateOnly.FromDateTime(now) || item.Deadline < now) return "";
+        var left = item.Deadline - now;
         var (h, m) = ((int)left.TotalHours, left.Minutes);
         return $"あと{(h > 0 ? $"{h}時間" : "")}{(m > 0 || h == 0 ? $"{m}分" : "")}";
     }

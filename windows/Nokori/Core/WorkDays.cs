@@ -1,38 +1,68 @@
 namespace Nokori.Core;
 
-/// <summary>出社日の計算。規則は Web 版（app/js/workdays.js）と同じにする</summary>
+/// <summary>土日祝などを除いた日数と、出社日数の概算。数えられないほど遠ければ null</summary>
+public readonly record struct DayCount(int Total, int? Business, int? Office);
+
+/// <summary>日数の計算。規則は Web 版（app/js/workdays.js）と同じにする</summary>
 public sealed class WorkDays
 {
-    const int MaxDays = 7320; // 約20年より先は数えない
+    const int MaxDays = 10000; // 約27年より先は、土日祝を除く日数を数えない
     static readonly Dictionary<int, Dictionary<DateOnly, string>> Cache = [];
     readonly Dictionary<DateOnly, string> marks;
+    readonly Dictionary<int, HashSet<DateOnly>> imported;
 
-    public Item Work { get; }
+    public Item Prefs { get; }
+    /// <summary>祝日が公表済みの最後の年。これより先は暫定</summary>
+    public int Official { get; }
 
     public WorkDays(IEnumerable<Item> items)
     {
         var live = items.Where(i => !i.Deleted).ToList();
-        Work = live.Find(i => i.Type == "work") ?? Default;
-        marks = live.Where(i => i.Type == "dayoff").ToDictionary(i => i.Date, i => i.Kind);
+        var old = live.Find(i => i.Type == "work");
+        Prefs = live.Find(i => i.Type == "prefs") ?? new Item
+            { Id = "prefs", Type = "prefs", Pace = old is null ? 2 : Math.Min(5, int.PopCount(old.Weekdays)) };
+        // work は以前の版の「出社する日」。今は数え方に使わない
+        marks = live.Where(i => i.Type == "dayoff" && i.Kind != "work").ToDictionary(i => i.Date, i => i.Kind);
+        imported = live.Where(i => i.Type == "holidays").ToDictionary(i => i.Days[0].Year, i => i.Days.ToHashSet());
+        Official = imported.Keys.Append(2027).Max();
     }
 
-    public static Item Default => new() { Id = "work", Type = "work", Weekdays = 0b0111110, Holidays = true };
     public static string DayoffId(DateOnly d) => $"dayoff:{d:yyyy-MM-dd}";
 
     public string? Mark(DateOnly d) => marks.GetValueOrDefault(d);
-    public string? Holiday(DateOnly d) => Work.Holidays ? HolidaysOf(d.Year).GetValueOrDefault(d) : null;
 
-    /// <summary>個別の指定が、祝日や曜日より優先</summary>
-    public bool IsWork(DateOnly d) => Mark(d) is { } mark
-        ? mark == "work"
-        : (Work.Weekdays >> (int)d.DayOfWeek & 1) == 1 && Holiday(d) is null;
-
-    /// <summary>基準日の翌日から当日までの出社日数。遠すぎる日は null</summary>
-    public int? Count(DateOnly from, DateOnly to)
+    public string? Holiday(DateOnly d)
     {
-        var days = to.DayNumber - from.DayNumber;
-        if (days > MaxDays) return null;
-        return Enumerable.Range(1, Math.Max(0, days)).Count(i => IsWork(from.AddDays(i)));
+        var name = HolidaysOf(d.Year).GetValueOrDefault(d);
+        return imported.TryGetValue(d.Year, out var days) ? days.Contains(d) ? name ?? "祝日" : null : name;
+    }
+
+    /// <summary>土日祝・会社休日・有休ではない日か</summary>
+    public bool IsBusiness(DateOnly d) =>
+        d.DayOfWeek is not (DayOfWeek.Sunday or DayOfWeek.Saturday) && Mark(d) is null && Holiday(d) is null;
+
+    /// <summary>基準日の翌日（設定により基準日）から締め切り日までの日数。過ぎていれば0日</summary>
+    public DayCount Count(DateOnly from, DateOnly to)
+    {
+        var first = Prefs.Include ? 0 : 1;
+        var total = Math.Max(0, to.DayNumber - from.DayNumber - first + 1);
+        if (total > MaxDays) return new(total, null, null);
+        var business = Enumerable.Range(first, total).Count(i => IsBusiness(from.AddDays(i)));
+        return new(total, business, (int)Math.Floor(business * Prefs.Pace / 5 + 0.5));
+    }
+
+    /// <summary>内閣府の祝日CSVから、年ごとの保存項目を作る。日付だけ使うので文字コードは問わない</summary>
+    public static Item[] ParseHolidayCsv(string text)
+    {
+        var days = new List<DateOnly>();
+        foreach (var line in text.Split('\n'))
+            if (line.IndexOf(',') is > 0 and var comma
+                && DateOnly.TryParseExact(line[..comma].Trim('"'), ["yyyy/M/d", "yyyy/MM/dd"], System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var d) && d.Year >= 2026) days.Add(d);
+        var years = days.Distinct().GroupBy(d => d.Year).ToList();
+        if (years.Count == 0 || years.Any(y => y.Count() < 16))
+            throw new System.IO.InvalidDataException("2026年以降の祝日が1年分そろった、内閣府の公式CSVを選んでください。");
+        return [.. years.Select(y => new Item { Id = $"holidays:{y.Key}", Type = "holidays", Days = [.. y.Order()] })];
     }
 
     /// <summary>その年の日本の祝日（2022年以降の祝日法による）</summary>

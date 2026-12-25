@@ -13,17 +13,43 @@ export function isValidDate(s) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
-const TYPES = ['schedule', 'memo', 'work', 'dayoff'];
+const TYPES = ['schedule', 'memo', 'work', 'dayoff', 'prefs', 'holidays'];
+export const SORTS = ['title', 'date', 'total', 'business', 'office'];
 export const isValidTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+
+/** 期日前の表示。締め切りまでの残りが amount 日（時間）以下になったら、行の色を変える */
+function cleanStages(list) {
+  const stages = (Array.isArray(list) ? list : [])
+    .filter((s) => s && Number.isFinite(s.amount) && s.amount >= 0 && s.amount <= 100000 && /^#[0-9a-f]{6}$/i.test(s.color))
+    .slice(0, 3)
+    .map((s) => ({ on: Boolean(s.on), amount: Math.floor(s.amount * 10 + 0.5) / 10, hours: Boolean(s.hours), bg: Boolean(s.bg), color: s.color.toLowerCase() }));
+  return stages.some((s) => s.on) ? stages : null;
+}
 
 function cleanItem(x) {
   if (!x || typeof x.id !== 'string' || !Number.isFinite(x.updatedAt)) return null;
   const base = { id: x.id, type: TYPES.includes(x.type) ? x.type : 'schedule', updatedAt: x.updatedAt };
   if (x.deleted) return { ...base, deleted: true };
-  // 出社する曜日の設定
+  // 以前の版の、出社する曜日の設定。今は週の日数の初期値にだけ使う
   if (base.type === 'work') {
     const days = Array.isArray(x.weekdays) ? x.weekdays : [];
     return { ...base, weekdays: [0, 1, 2, 3, 4, 5, 6].filter((d) => days.includes(d)), holidays: Boolean(x.holidays) };
+  }
+  // 数え方と並べ替えの設定
+  if (base.type === 'prefs') {
+    return {
+      ...base,
+      pace: Number.isFinite(x.pace) ? Math.min(5, Math.max(0, Math.floor(x.pace * 2 + 0.5) / 2)) : 2,
+      include: Boolean(x.include),
+      sort: SORTS.includes(x.sort) ? x.sort : 'date',
+      desc: Boolean(x.desc),
+    };
+  }
+  // 公式CSVから取り込んだ、1年分の祝日
+  if (base.type === 'holidays') {
+    const year = x.id.slice('holidays:'.length);
+    const days = (Array.isArray(x.days) ? x.days : []).filter((d) => isValidDate(d) && d.startsWith(`${year}-`));
+    return days.length ? { ...base, days: [...new Set(days)].sort() } : null;
   }
   // 日ごとの指定。以前の版が予定と読み違えないよう、date ではなく day に入れる
   if (base.type === 'dayoff') {
@@ -39,15 +65,14 @@ function cleanItem(x) {
   item.done = Boolean(x.done);
   if (item.type === 'schedule') {
     if (!isValidDate(x.date)) return null;
-    // 終日なら time と endTime はない。1日だけなら endDate はない。
-    // 並び順は変えない（以前の版が時刻を落として書き戻しても、merge で時刻のある方が残る）
-    const timed = isValidTime(x.time);
-    if (isValidDate(x.endDate) && x.endDate > x.date) item.endDate = x.endDate;
-    if (timed) {
-      item.endTime = isValidTime(x.endTime) && (item.endDate || x.endTime > x.time) ? x.endTime : x.time;
-      item.time = x.time;
-    }
-    item.date = x.date;
+    // 締め切りは1つ。以前の版で期間のあった予定は、終わりを締め切りにする。終日なら time はない。
+    // 並び順は変えない（以前の版が知らない項目を落として書き戻しても、merge で落ちていない方が残る）
+    const ends = isValidDate(x.endDate) && x.endDate > x.date;
+    if (isValidTime(x.time)) item.time = ends && isValidTime(x.endTime) ? x.endTime : x.time;
+    const stages = cleanStages(x.stages);
+    if (stages) item.stages = stages;
+    if (Number.isInteger(x.pin)) item.pin = x.pin;
+    item.date = ends ? x.endDate : x.date;
   }
   return item;
 }
@@ -87,36 +112,68 @@ export function put(data, item, now = Date.now()) {
   return { version: 1, items: [...data.items.filter((x) => x.id !== item.id), next] };
 }
 
-/** base: 残りを数える基準日 "YYYY-MM-DD" */
-export function view(data, base) {
+/** 締め切りの日時。終日はその日の終わりまで */
+const deadline = (item) => `${item.date}T${item.time ?? '23:59'}`;
+const minutesTo = (item, now) => (Date.parse(`${deadline(item)}Z`) - Date.parse(`${now}Z`)) / 60000;
+
+/** 今の時点で当てはまる、締め切りに一番近い段階 */
+export function activeStage(item, now) {
+  const limit = (s) => s.amount * (s.hours ? 60 : 1440);
+  const left = minutesTo(item, now);
+  return (item.stages ?? []).filter((s) => s.on && left <= limit(s)).sort((a, b) => limit(a) - limit(b))[0] ?? null;
+}
+
+const pinned = (items) => items
+  .filter((x) => x.type === 'schedule' && !x.deleted && !x.done && x.pin !== undefined)
+  .sort((a, b) => a.pin - b.pin || a.createdAt - b.createdAt);
+
+/** ★の付け外し。付けた時は★の最後に入る */
+export function togglePin(items, item) {
+  const { pin, ...rest } = item;
+  return pin === undefined ? { ...rest, pin: Math.max(0, ...pinned(items).map((x) => x.pin)) + 1 } : rest;
+}
+
+/** ★どうしの並べ替え。順番の変わった項目だけを返す */
+export function movePin(items, id, targetId, after) {
+  const list = pinned(items);
+  const source = list.find((x) => x.id === id);
+  if (!source || id === targetId || !list.some((x) => x.id === targetId)) return [];
+  const rest = list.filter((x) => x !== source);
+  rest.splice(rest.findIndex((x) => x.id === targetId) + (after ? 1 : 0), 0, source);
+  return rest.map((x, i) => ({ ...x, pin: i + 1 })).filter((x) => x.pin !== list.find((y) => y.id === x.id).pin);
+}
+
+/** base: 残りを数える基準日 "YYYY-MM-DD"、now: 現地時刻 "YYYY-MM-DDTHH:MM"（期限経過と色の判定用） */
+export function view(data, base, now) {
   const live = data.items.filter((x) => !x.deleted);
   const cal = calendar(live);
+  const { prefs } = cal;
   const from = toNum(base);
+  const byDate = (a, b) => deadline(a).localeCompare(deadline(b)) || a.createdAt - b.createdAt;
   const schedules = live
     .filter((x) => x.type === 'schedule')
-    .map((x) => {
-      const to = toNum(x.date);
-      const days = to - from;
-      return { ...x, days, endDays: toNum(x.endDate ?? x.date) - from, workDays: days > 0 ? cal.count(from, to) : null };
-    })
-    .sort((a, b) => a.days - b.days || (a.time ?? '').localeCompare(b.time ?? '') || a.createdAt - b.createdAt);
+    .map((x) => ({
+      ...x, ...cal.count(from, toNum(x.date)),
+      expired: minutesTo(x, now) < 0, stage: activeStage(x, now), tentative: Number(x.date.slice(0, 4)) > cal.official,
+    }));
+  const value = { title: (a, b) => a.title.localeCompare(b.title, 'ja'), date: byDate }[prefs.sort]
+    ?? ((a, b) => (a[prefs.sort] ?? Infinity) - (b[prefs.sort] ?? Infinity) || 0);
+  const open = schedules.filter((x) => !x.done);
+  const rest = open.filter((x) => x.pin === undefined).sort((a, b) => (prefs.desc ? -1 : 1) * value(a, b) || byDate(a, b));
   const memos = live.filter((x) => x.type === 'memo').sort((a, b) => b.createdAt - a.createdAt);
   return {
-    upcoming: schedules.filter((x) => !x.done && x.endDays >= 0),
-    past: schedules.filter((x) => !x.done && x.endDays < 0).reverse(),
-    scheduleDone: schedules.filter((x) => x.done).reverse(),
+    prefs,
+    schedules: [...pinned(open), ...rest],
+    scheduleDone: schedules.filter((x) => x.done).sort((a, b) => byDate(b, a)),
     open: memos.filter((x) => !x.done),
     done: memos.filter((x) => x.done),
   };
 }
 
-/** 今日の時刻つき予定の、残り時間か状態。now は "YYYY-MM-DDTHH:MM" の現地時刻 */
+/** 今日が締め切りの、時刻つきの予定の残り時間 */
 export function timeLeft(item, now) {
-  if (!item.time) return '';
-  const start = `${item.date}T${item.time}`;
-  const end = `${item.endDate ?? item.date}T${item.endTime}`;
-  if (now >= start) return now < end ? '進行中' : '終了';
-  const min = (Date.parse(`${start}Z`) - Date.parse(`${now}Z`)) / 60000;
+  const min = minutesTo(item, now);
+  if (!item.time || item.date !== now.slice(0, 10) || min < 0) return '';
   const [h, m] = [Math.floor(min / 60), min % 60];
   return `あと${h ? `${h}時間` : ''}${m || !h ? `${m}分` : ''}`;
 }

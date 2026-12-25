@@ -43,7 +43,10 @@
       <label for="baseDate">基準日</label>
       <input type="date" id="baseDate" min="1900-01-01" max="9999-12-31">
       <button type="button" class="btn small" id="baseToday">今日</button>
-      <button type="button" class="btn small" id="openWork">出社日・休日</button>
+      <span class="pace"><label for="pace">出社：週</label>
+        <select id="pace"><option>0</option><option>0.5</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>日</span>
+      <label class="inline"><input type="checkbox" id="include">基準日も含める</label>
+      <button type="button" class="btn small" id="openWork">会社休日・有休</button>
     </div>
     <div class="selbar" data-bar="schedule" role="group" aria-label="選択した項目の操作" hidden>
       <span class="selcount" role="status"></span>
@@ -52,9 +55,13 @@
       <button type="button" class="btn small danger" data-act="delete">削除</button>
       <button type="button" class="btn small" data-act="end">選択をやめる</button>
     </div>
+    <div class="cols" id="cols" role="group" aria-label="並べ替え">
+      <button type="button" data-sort="title">項目名</button><button type="button" data-sort="date">締め切り日</button>
+      <button type="button" data-sort="total">全日数</button><button type="button" data-sort="business">土日祝を除く</button><button type="button" data-sort="office">出社</button>
+    </div>
     <ul class="list" id="upcoming"></ul>
-    <p class="empty" id="scheduleEmpty">これからの予定はありません。日付を決めて追加すると、残り日数の少ない順に並びます。</p>
-    <details id="pastBox"><summary>過ぎた予定 <span id="pastCount"></span></summary><ul class="list" id="past"></ul></details>
+    <p class="empty" id="scheduleEmpty">予定はありません。締め切り日を決めて追加すると、基準日からの残り日数を表示します。</p>
+    <p class="hint" id="formula"></p>
     <details id="scheduleDoneBox"><summary>完了 <span id="scheduleDoneCount"></span></summary><ul class="list" id="scheduleDone"></ul></details>
   </section>
 
@@ -83,12 +90,14 @@
     <label>項目名<input name="title" required maxlength="100" autocomplete="off"></label>
     <div id="dateField" class="when">
       <label class="inline"><input type="checkbox" name="allDay">終日</label>
-      <div class="pair"><label>開始日<input name="date" type="date" min="1900-01-01" max="9999-12-31"></label>
-        <label data-time>開始時刻<input name="time" type="time"></label></div>
-      <div class="pair"><label>終了日<input name="endDate" type="date" min="1900-01-01" max="9999-12-31"></label>
-        <label data-time>終了時刻<input name="endTime" type="time"></label></div>
+      <div class="pair"><label>締め切り日<input name="date" type="date" min="1900-01-01" max="9999-12-31"></label>
+        <label data-time>時刻<input name="time" type="time"></label></div>
     </div>
     <label>概要<textarea name="note" rows="4" maxlength="2000"></textarea></label>
+    <details id="stageBox"><summary>期日前の表示</summary>
+      <p class="hint">締め切りが近づいたら色を変えます。いくつか当てはまる時は、締め切りに一番近い段階の色になります。</p>
+      <div id="stages"></div>
+    </details>
     <div class="actions">
       <button type="button" class="btn danger" id="del">削除</button>
       <span class="gap"></span>
@@ -99,13 +108,12 @@
 </dialog>
 
 <dialog id="work" aria-labelledby="workTitle">
-  <h2 id="workTitle">出社日・休日</h2>
-  <fieldset class="weekdays"><legend>出社する曜日 <span id="weekCount"></span></legend><div id="weekdays"></div></fieldset>
-  <label class="inline"><input type="checkbox" id="useHolidays">日本の祝日を休みにする</label>
+  <h2 id="workTitle">会社休日・有休</h2>
+  <p class="hint">土日と日本の祝日は、はじめから休みとして数えます。</p>
   <fieldset class="kinds"><legend>種類を選んで、カレンダーの日付を押す（もう一度押すと外れます）</legend>
     <label class="inline"><input type="radio" name="kind" value="company" checked>会社休日</label>
     <label class="inline"><input type="radio" name="kind" value="paid">有休</label>
-    <label class="inline"><input type="radio" name="kind" value="work">出社する日</label>
+
   </fieldset>
   <div class="calhead">
     <button type="button" class="btn small" id="calPrev" aria-label="前の月">‹</button>
@@ -114,6 +122,11 @@
   </div>
   <div class="cal" id="cal"></div>
   <p class="hint" id="calSum"></p>
+  <details><summary>祝日CSVの取り込み</summary>
+    <p class="hint">内閣府の<a href="https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv" target="_blank" rel="noopener">公式CSV</a>を保存して選ぶと、その年の祝日を公式のものに置き換えます。</p>
+    <input type="file" id="csv" accept=".csv,text/csv" aria-label="祝日CSV">
+    <p class="hint" id="csvStatus" role="status"></p>
+  </details>
   <div class="actions"><span class="gap"></span><button type="button" class="btn primary" id="workClose">閉じる</button></div>
 </dialog>
 

@@ -1,15 +1,13 @@
 <Window x:Class="Nokori.WorkWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="出社日・休日" Width="580" SizeToContent="Height" ResizeMode="NoResize"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="会社休日・有休" Width="580" SizeToContent="Height" ResizeMode="NoResize"
         Style="{StaticResource Window}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
   <StackPanel Margin="24,12,24,20">
-    <TextBlock x:Name="WeekText" Style="{StaticResource Sub}"/>
-    <WrapPanel x:Name="WeekPanel" Margin="0,2,0,0"/>
-    <CheckBox x:Name="HolidayBox" Content="日本の祝日を休みにする" Click="Work_Changed"/>
+    <TextBlock Style="{StaticResource Sub}" Text="土日と日本の祝日は、はじめから休みとして数えます。"/>
     <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" Text="種類を選んで、カレンダーの日付を押す（もう一度押すと外れます）"/>
     <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
       <RadioButton x:Name="CompanyKind" Content="会社休日" IsChecked="True" Margin="0,0,8,0"/>
       <RadioButton x:Name="PaidKind" Content="有休" Margin="0,0,8,0"/>
-      <RadioButton x:Name="WorkKind" Content="出社する日"/>
+
     </StackPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,8">
       <Button Content="‹" Style="{StaticResource Plain}" Click="Prev_Click" AutomationProperties.Name="前の月"/>
@@ -20,6 +18,7 @@
     <UniformGrid x:Name="DayGrid" Columns="7"/>
     <DockPanel Margin="0,12,0,0">
       <Button DockPanel.Dock="Right" Content="閉じる" IsCancel="True" Style="{StaticResource Accent}"/>
+      <Button DockPanel.Dock="Right" Content="祝日CSV…" Style="{StaticResource Plain}" Margin="0,0,8,0" Click="Csv_Click" ToolTip="内閣府の公式CSVを選ぶと、その年の祝日を公式のものに置き換えます"/>
       <TextBlock x:Name="SumText" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
     </DockPanel>
   </StackPanel>

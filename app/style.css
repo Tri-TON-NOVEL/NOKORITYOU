@@ -36,7 +36,7 @@ h1 { font-size: 22px; }
 
 .notice { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 12px 16px; margin-bottom: 20px; }
 
-main { display: grid; grid-template-columns: 3fr 2fr; gap: 40px; align-items: start; }
+main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 40px; align-items: start; }
 .tabs { display: none; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 h2 { font-size: 18px; }
@@ -45,12 +45,6 @@ h2 { font-size: 18px; }
 .list li { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
 .row { flex: 1; min-width: 0; display: flex; gap: 20px; align-items: center; text-align: left; border: 0; background: none; padding: 14px 8px; }
 .row:hover { background: var(--surface); }
-.days { flex: 0 0 92px; text-align: right; white-space: nowrap; font-size: 14px; color: var(--sub); }
-.days b { font-size: 34px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); margin: 0 3px; }
-.days.long b { font-size: 24px; }
-.soon .days, .soon .days b { color: var(--soon); }
-.is-today { background: var(--today-bg); }
-.past .days b { font-size: 20px; color: var(--sub); }
 .body { flex: 1; min-width: 0; display: block; overflow-wrap: anywhere; }
 .title { display: block; font-weight: 600; }
 .date { display: block; font-size: 14px; color: var(--sub); }
@@ -82,7 +76,6 @@ textarea { resize: vertical; }
   .tabs button[aria-pressed="true"] { color: var(--ink); font-weight: 600; border-color: var(--accent); }
   body[data-tab="schedule"] #memo, body[data-tab="memo"] #schedule { display: none; }
   .row { gap: 14px; padding-left: 0; }
-  .days { flex-basis: 80px; }
 }
 
 #settings { width: min(560px, calc(100vw - 32px)); }
@@ -96,23 +89,17 @@ textarea { resize: vertical; }
 .selbar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--bg); padding: 10px 0; }
 .selcount { font-weight: 600; margin-right: auto; }
 .list li.selected { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
-.finished .days, .finished .days b { color: var(--sub); }
-.finished .days b { font-size: 20px; }
 .head { min-height: 52px; }
 @media (max-width: 759px) { .selcount { flex-basis: 100%; } }
 
 .handoff { display: block; max-width: 30rem; margin: 15vh auto 0; padding: 0 1.25rem; }
 
 .basebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
-.basebar label { display: block; }
+.basebar label:not(.inline) { display: block; }
 .basebar input { font-size: 16px; min-height: 36px; padding: 2px 8px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .basebar.moved input { border-color: var(--soon); color: var(--soon); font-weight: 600; }
 #openWork { margin-left: auto; }
 #baseToday[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.days { flex-basis: 104px; }
-.days .abs, .days .office { display: block; }
-.days b.word { font-size: 26px; }
-.days .office { font-size: 14px; margin-right: 3px; }
 
 .inline { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; color: var(--ink); min-height: 36px; }
 .inline input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
@@ -122,7 +109,7 @@ textarea { resize: vertical; }
 #work[open] { display: grid; gap: 14px; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 legend { font-size: 14px; color: var(--sub); padding: 0; margin-bottom: 4px; }
-#weekdays, .kinds { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.kinds { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .calhead { display: flex; align-items: center; justify-content: center; gap: 16px; }
 .calhead strong { min-width: 8em; text-align: center; }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -131,7 +118,57 @@ legend { font-size: 14px; color: var(--sub); padding: 0; margin-bottom: 4px; }
 .day b { font-weight: 500; }
 .day small { font-size: 11px; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .day.off { background: var(--today-bg); color: var(--soon); }
-.day.paid, .day.company, .day.work { font-weight: 600; border-width: 2px; border-color: currentColor; }
-.day.work { color: var(--accent); }
+.day.paid, .day.company { font-weight: 600; border-width: 2px; border-color: currentColor; }
 .day.now b { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 2px; }
-@media (max-width: 759px) { .days { flex-basis: 92px; } #work { padding: 16px; } }
+
+/* 締め切りの一覧 */
+#work { max-height: calc(100dvh - 24px); overflow: auto; }
+.basebar { gap: 8px 12px; }
+.pace { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--sub); }
+.basebar .inline { font-size: 14px; }
+.basebar .inline input { min-height: 0; }
+select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 2px 6px; }
+.cols { display: grid; grid-template-columns: auto 1fr repeat(3, 84px); column-gap: 4px; padding: 0 8px 0 88px; }
+.cols button { border: 0; background: none; padding: 6px 0; font-size: 13px; color: var(--sub); text-align: right; white-space: nowrap; }
+.cols button:nth-child(-n+2) { text-align: left; padding-right: 12px; }
+.cols button[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
+.cols button::after { content: attr(data-dir); font-size: 10px; margin-left: 2px; }
+#schedule .check { flex-basis: 44px; }
+.star { flex: 0 0 36px; border: 0; background: none; padding: 0; font-size: 20px; color: var(--sub); }
+.star[aria-pressed="true"] { color: var(--accent); touch-action: none; cursor: grab; }
+#upcoming .row { gap: 4px; }
+.nums { display: grid; grid-template-columns: repeat(3, 84px); column-gap: 4px; }
+.num { text-align: right; white-space: nowrap; font-size: 13px; color: var(--sub); }
+.num b { font-size: 22px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); margin-right: 2px; }
+.num.office b { color: var(--accent); }
+.numName { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.tag { display: inline-block; margin-left: 8px; font-size: 13px; }
+.tag.expired, .tag.left { color: var(--soon); font-weight: 600; }
+.mark-bg { background: var(--mark); }
+.mark-bg .row:hover { background: rgb(255 255 255 / .25); }
+.mark-bg .star { color: var(--mark-ink); }
+.mark-bg .row :is(span, b, small) { color: var(--mark-ink); }
+.mark-text .row :is(span, b, small) { color: var(--mark); }
+.dropBefore { box-shadow: 0 -3px 0 var(--accent); }
+.dropAfter { box-shadow: 0 3px 0 var(--accent); }
+#formula { padding: 12px 8px 0; }
+#stages { display: grid; gap: 10px; margin-top: 8px; }
+.stage { display: grid; grid-template-columns: 5.2em 1fr 5.6em 6.6em 44px; gap: 6px; align-items: center; }
+.stage > input, .stage select { min-height: 40px; padding: 4px 6px; min-width: 0; background: var(--bg); }
+#stageBox { margin: 0; }
+#stageBox summary { padding: 4px 0; }
+form .inline input { width: 20px; padding: 0; }
+@media (max-width: 759px) {
+  .cols { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 0; }
+  .cols button, .cols button:nth-child(-n+2) { padding: 8px 0; }
+  #openWork { margin-left: 0; }
+  #schedule .check { flex-basis: 34px; }
+  .star { flex-basis: 34px; }
+  #upcoming .row { flex-wrap: wrap; padding-left: 4px; }
+  #upcoming .body { flex-basis: 100%; }
+  .nums { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .num { text-align: left; }
+  .numName { position: static; width: auto; height: auto; clip-path: none; display: block; font-size: 12px; }
+  .stage { grid-template-columns: 5.2em 1fr 1fr; }
+  .stage select[name^="where"] { grid-column: 1 / 3; }
+}

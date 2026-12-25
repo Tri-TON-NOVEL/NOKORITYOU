@@ -10,8 +10,7 @@ public partial class EditWindow : Window
 {
     readonly Item? item;
     readonly bool memo;
-    DateTime? lastStart; // 開始を動かした時に、終了を同じ長さだけ動かすため
-    bool ready;
+    readonly List<StageRow> stages = [];
     public Item? Result { get; private set; }
 
     public EditWindow(Item? item, bool memo, DateOnly baseDate)
@@ -23,15 +22,19 @@ public partial class EditWindow : Window
         DeleteButton.Visibility = item is null ? Visibility.Collapsed : Visibility.Visible;
         TitleBox.Text = item?.Title ?? "";
         NoteBox.Text = item?.Note.ReplaceLineEndings() ?? "";
-        var times = Enumerable.Range(0, 48).Select(i => $"{i / 2:00}:{i % 2 * 30:00}").ToList();
-        (TimeBox.ItemsSource, EndTimeBox.ItemsSource) = (times, times);
+        TimeBox.ItemsSource = Enumerable.Range(0, 48).Select(i => $"{i / 2:00}:{i % 2 * 30:00}").ToList();
         DateBox.SelectedDate = (item?.Date ?? baseDate).ToDateTime(TimeOnly.MinValue);
-        EndDateBox.SelectedDate = (item?.LastDate ?? baseDate).ToDateTime(TimeOnly.MinValue);
         TimeBox.Text = item?.Time?.ToString("HH:mm") ?? "";
-        EndTimeBox.Text = item?.EndTime?.ToString("HH:mm") ?? "";
-        ready = true;
         AllDayBox.IsChecked = item?.Time is null;
         ApplyAllDay();
+        StageBox.Visibility = DatePanel.Visibility;
+        StageBox.IsExpanded = item?.Stages is not null;
+        Stage[] initial = [new(false, 7, false, true, "#ffe0b2"), new(false, 1, false, true, "#ffe0b2"), new(false, 3, true, true, "#ffe0b2")];
+        for (var i = 0; i < initial.Length; i++)
+        {
+            stages.Add(new(this, i + 1, item?.Stages?.ElementAtOrDefault(i) ?? initial[i]));
+            StageRows.Children.Add(stages[i].Panel);
+        }
         Loaded += (_, _) => { TitleBox.Focus(); TitleBox.CaretIndex = TitleBox.Text.Length; };
     }
 
@@ -46,42 +49,57 @@ public partial class EditWindow : Window
         return TimeOnly.TryParseExact(s, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
     }
 
-    static DateTime? Join(DatePicker date, ComboBox time, bool allDay) =>
-        date.SelectedDate is not { } d ? null : allDay ? d.Date : ParseTime(time.Text) is { } t ? d.Date + t.ToTimeSpan() : null;
-
-    void AllDay_Changed(object s, RoutedEventArgs e) { if (ready) ApplyAllDay(); }
+    void AllDay_Changed(object s, RoutedEventArgs e) => ApplyAllDay();
 
     void ApplyAllDay()
     {
-        foreach (var x in new UIElement[] { TimeLabel, TimeBox, EndTimeLabel, EndTimeBox })
-            x.Visibility = AllDay ? Visibility.Collapsed : Visibility.Visible;
-        if (!AllDay && ParseTime(TimeBox.Text) is null)
-        {
-            // 次の30分ちょうどから30分間
-            var now = DateTime.Now;
-            var start = now.Date.AddMinutes((Math.Floor(now.TimeOfDay.TotalMinutes / 30) + 1) * 30);
-            var end = (DateBox.SelectedDate ?? now).Date + start.TimeOfDay + TimeSpan.FromMinutes(30);
-            TimeBox.Text = start.ToString("HH:mm");
-            EndTimeBox.Text = end.ToString("HH:mm");
-            if (EndDateBox.SelectedDate is not { } d || d <= DateBox.SelectedDate) EndDateBox.SelectedDate = end.Date;
-        }
-        lastStart = Join(DateBox, TimeBox, AllDay);
+        TimeLabel.Visibility = TimeBox.Visibility = AllDay ? Visibility.Collapsed : Visibility.Visible;
+        if (AllDay || ParseTime(TimeBox.Text) is not null) return;
+        // 次の30分ちょうど
+        var now = DateTime.Now;
+        TimeBox.Text = now.Date.AddMinutes((Math.Floor(now.TimeOfDay.TotalMinutes / 30) + 1) * 30).ToString("HH:mm");
     }
 
-    void Start_Changed(object? s, SelectionChangedEventArgs e) => StartMoved();
-    void Time_Left(object s, KeyboardFocusChangedEventArgs e) => StartMoved();
-    void Time_Picked(object s, SelectionChangedEventArgs e) => Dispatcher.BeginInvoke(StartMoved); // 文字に反映された後で読む
-
-    void StartMoved()
+    /// <summary>期日前の表示の1段階分の入力欄</summary>
+    sealed class StageRow
     {
-        if (!ready || Join(DateBox, TimeBox, AllDay) is not { } start || start == lastStart) return;
-        if (lastStart is { } last && Join(EndDateBox, EndTimeBox, AllDay) is { } end)
+        readonly CheckBox on;
+        readonly ComboBox unit, where;
+        readonly Button pick;
+        string color;
+        public TextBox Amount { get; }
+        public DockPanel Panel { get; } = new() { Margin = new(0, 8, 0, 0), LastChildFill = false };
+
+        public StageRow(Window owner, int number, Stage s)
         {
-            end += start - last;
-            EndDateBox.SelectedDate = end.Date;
-            if (!AllDay) EndTimeBox.Text = end.ToString("HH:mm");
+            T Add<T>(T control, string name) where T : Control
+            {
+                System.Windows.Automation.AutomationProperties.SetName(control, $"段階{number}{name}");
+                control.Margin = new(0, 0, 8, 0);
+                Panel.Children.Add(control);
+                return control;
+            }
+            color = s.Color;
+            on = Add(new CheckBox { Content = $"段階{number}", IsChecked = s.On, MinWidth = 84 }, "");
+            Amount = Add(new TextBox { Text = s.Amount.ToString(CultureInfo.InvariantCulture), Width = 72 }, "の数");
+            unit = Add(new ComboBox { ItemsSource = new[] { "日前", "時間前" }, SelectedIndex = s.Hours ? 1 : 0, Width = 100 }, "の単位");
+            where = Add(new ComboBox { ItemsSource = new[] { "背景の色", "文字の色" }, SelectedIndex = s.Background ? 0 : 1, Width = 118 }, "の色の付け方");
+            pick = Add(new Button { Width = 60, Height = 32, ToolTip = "色を選ぶ" }, "の色");
+            pick.Click += (_, _) => { color = ColorPicker.Show(owner, color) ?? color; Paint(); };
+            Paint();
         }
-        lastStart = start;
+
+        void Paint() => pick.Content = new System.Windows.Shapes.Rectangle
+        {
+            Width = 30, Height = 14, RadiusX = 2, RadiusY = 2,
+            Fill = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(color)),
+        };
+
+        /// <summary>数が正しくなければ null</summary>
+        public Stage? Read() =>
+            double.TryParse(Amount.Text.Normalize(System.Text.NormalizationForm.FormKC), NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
+                CultureInfo.InvariantCulture, out var n) && n <= 100000
+                ? new(on.IsChecked == true, n, unit.SelectedIndex == 1, where.SelectedIndex == 0, color) : null;
     }
 
     /// <summary>日付欄は、欄を離れるまで入力した文字を反映しない。保存の前に確定させる</summary>
@@ -100,22 +118,17 @@ public partial class EditWindow : Window
         basis = basis with { Title = title, Note = NoteBox.Text.Trim().ReplaceLineEndings("\n") }; // Web 版と同じ改行にそろえる
         if (!memo)
         {
-            // 終了を先に確定する。開始を動かすと、終了も同じだけ動くため
-            var endEdited = EndDateBox.SelectedDate is not { } shownEnd || !DateTime.TryParse(EndDateBox.Text, out var typed) || typed.Date != shownEnd;
-            if (!Commit(EndDateBox)) { Fail("終了日を選んでください。", EndDateBox); return; }
-            var typedEnd = EndDateBox.SelectedDate;
-            if (!Commit(DateBox)) { Fail("開始日を選んでください。", DateBox); return; }
-            StartMoved();
-            if (endEdited) EndDateBox.SelectedDate = typedEnd;
-            if (Join(DateBox, TimeBox, AllDay) is not { } start) { Fail("開始時刻を「9:00」の形で入力してください。", TimeBox); return; }
-            if (Join(EndDateBox, EndTimeBox, AllDay) is not { } end) { Fail("終了時刻を「9:00」の形で入力してください。", EndTimeBox); return; }
-            if (end < start) { Fail("終了は開始より後にしてください。", EndDateBox); return; }
+            if (!Commit(DateBox)) { Fail("締め切り日を選んでください。", DateBox); return; }
+            var time = AllDay ? null : ParseTime(TimeBox.Text);
+            if (!AllDay && time is null) { Fail("時刻を「9:00」の形で入力してください。", TimeBox); return; }
+            var read = stages.Select(r => r.Read()).ToList();
+            void StageFail(string message, int i) { StageBox.IsExpanded = true; Fail(message, stages[i].Amount); }
+            if (read.IndexOf(null) is >= 0 and var bad) { StageFail($"段階{bad + 1}の数を、0〜100000で入力してください。", bad); return; }
+            var used = read.OfType<Stage>().Where(x => x.On).Select(x => x.Limit).ToList();
+            if (used.Distinct().Count() != used.Count) { StageFail("同じ長さの段階があります。違う長さにしてください。", 0); return; }
             basis = basis with
             {
-                Date = DateOnly.FromDateTime(start),
-                EndDate = end.Date > start.Date ? DateOnly.FromDateTime(end) : null,
-                Time = AllDay ? null : TimeOnly.FromDateTime(start),
-                EndTime = AllDay ? null : TimeOnly.FromDateTime(end),
+                Date = DateOnly.FromDateTime(DateBox.SelectedDate!.Value), Time = time, Stages = Item.CleanStages(read.OfType<Stage>()),
             };
         }
         Result = basis;

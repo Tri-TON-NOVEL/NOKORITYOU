@@ -1,6 +1,6 @@
 // アプリ本体だけを控えておき、オフラインでも開けるようにする。
 // 通信できる時は常に最新を取るので、更新は次に開いた時に反映される。
-const CACHE = 'nokori-v6';
+const CACHE = 'nokori-v7';
 const FILES = ['./', 'windows.html', 'style.css', 'config.js', 'manifest.webmanifest', 'js/app.js', 'js/model.js', 'js/workdays.js', 
   'js/auth.js', 'js/windows.js', 'js/clientid.js', 'js/store.js', 'js/drive.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 

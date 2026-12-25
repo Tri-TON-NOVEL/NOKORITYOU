@@ -1,6 +1,7 @@
-// 出社日の計算。画面にも通信にも依存しない（windows/Nokori/Core/WorkDays.cs と同じ規則にする）
+// 日数の計算。画面にも通信にも依存しない（windows/Nokori/Core/WorkDays.cs と同じ規則にする）
 const DAY = 86400000;
-const MAX_DAYS = 7320; // 約20年より先は数えない
+const MAX_DAYS = 10000; // 約27年より先は、土日祝を除く日数を数えない
+const OFFICIAL = 2027; // 公表済みの祝日と照合した年。これより先は暫定
 
 export const toNum = (s) => Date.parse(`${s}T00:00:00Z`) / DAY;
 export const toStr = (n) => new Date(n * DAY).toISOString().slice(0, 10);
@@ -49,25 +50,47 @@ export function holidaysOf(year) {
   return map;
 }
 
-export const DEFAULT_WORK = { id: 'work', type: 'work', weekdays: [1, 2, 3, 4, 5], holidays: true };
+export const PREFS = { id: 'prefs', type: 'prefs', pace: 2, include: false, sort: 'date', desc: false };
 export const dayoffId = (day) => `dayoff:${day}`;
 
-/** 保存データから、出社日を判定するものを作る */
+/** 内閣府の祝日CSVから、年ごとの保存項目を作る。日付だけ使うので文字コードは問わない */
+export function parseHolidayCsv(text) {
+  const years = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^"?(\d{4})\/(\d{1,2})\/(\d{1,2})"?,/.exec(line);
+    if (!m || Number(m[1]) < 2026) continue;
+    if (!years.has(m[1])) years.set(m[1], new Set());
+    years.get(m[1]).add(`${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`);
+  }
+  if (!years.size || [...years.values()].some((d) => d.size < 16)) {
+    throw new Error('2026年以降の祝日が1年分そろった、内閣府の公式CSVを選んでください。');
+  }
+  return [...years].map(([year, days]) => ({ id: `holidays:${year}`, type: 'holidays', days: [...days].sort() }));
+}
+
+/** 保存データから、日数を数えるものを作る */
 export function calendar(items) {
-  const work = items.find((x) => x.type === 'work' && !x.deleted) ?? DEFAULT_WORK;
-  const marks = new Map(items.filter((x) => x.type === 'dayoff' && !x.deleted).map((x) => [toNum(x.day), x.kind]));
-  const holiday = (n) => (work.holidays ? holidaysOf(new Date(n * DAY).getUTCFullYear()).get(n) : undefined);
-  const isWork = (n) => {
-    const mark = marks.get(n);
-    if (mark) return mark === 'work'; // 個別の指定が、祝日や曜日より優先
-    return work.weekdays.includes(weekdayOf(n)) && !holiday(n);
+  const live = items.filter((x) => !x.deleted);
+  const old = live.find((x) => x.type === 'work');
+  const prefs = live.find((x) => x.type === 'prefs') ?? { ...PREFS, ...(old && { pace: Math.min(5, old.weekdays.length) }) };
+  // work は以前の版の「出社する日」。今は数え方に使わない
+  const marks = new Map(live.filter((x) => x.type === 'dayoff' && x.kind !== 'work').map((x) => [toNum(x.day), x.kind]));
+  const imported = new Map(live.filter((x) => x.type === 'holidays').map((x) => [Number(x.id.slice(9)), new Set(x.days.map(toNum))]));
+  const holiday = (n) => {
+    const year = new Date(n * DAY).getUTCFullYear();
+    const name = holidaysOf(year).get(n);
+    return imported.has(year) ? (imported.get(year).has(n) ? name ?? '祝日' : undefined) : name;
   };
-  /** 基準日の翌日から当日までの出社日数。遠すぎる日は null */
+  /** 土日祝・会社休日・有休ではない日か */
+  const isBusiness = (n) => weekdayOf(n) !== 0 && weekdayOf(n) !== 6 && !marks.has(n) && !holiday(n);
+  /** 全日数、土日祝などを除いた日数、出社日数の概算。過ぎていれば0日 */
   const count = (from, to) => {
-    if (to - from > MAX_DAYS) return null;
-    let c = 0;
-    for (let n = from + 1; n <= to; n += 1) if (isWork(n)) c += 1;
-    return c;
+    const start = from + (prefs.include ? 0 : 1);
+    const total = Math.max(0, to - start + 1);
+    if (total > MAX_DAYS) return { total, business: null, office: null };
+    let business = 0;
+    for (let n = start; n <= to; n += 1) if (isBusiness(n)) business += 1;
+    return { total, business, office: Math.round((business * prefs.pace) / 5) };
   };
-  return { work, mark: (n) => marks.get(n), holiday, isWork, count };
+  return { prefs, mark: (n) => marks.get(n), holiday, isBusiness, count, official: Math.max(OFFICIAL, ...imported.keys()) };
 }

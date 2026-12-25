@@ -3,22 +3,22 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Nokori.Core;
 
 namespace Nokori;
 
 /// <summary>一覧の1行の表示内容。複数選択中は、チェックが「完了」ではなく「選択」を表す</summary>
-public sealed class Row(Item item, DateOnly baseDate, bool isToday, WorkDays cal, bool picking, bool selected) : INotifyPropertyChanged
+public sealed class Row(Item item, DayCount count, int official, bool picking, bool selected) : INotifyPropertyChanged
 {
     static readonly CultureInfo Ja = new("ja-JP");
-    readonly int days = item.IsMemo ? 0 : Model.DaysUntil(item.Date, baseDate);
-    readonly int endDays = item.IsMemo ? 0 : Model.DaysUntil(item.LastDate, baseDate);
+    readonly Stage? stage = item.IsMemo || item.Done ? null : Model.ActiveStage(item, DateTime.Now);
     bool selected = selected;
+    bool? drop; // 引っぱっている★が入る場所（true=この行の後、false=前）
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public Item Item => item;
-    public int Days => days;
     public bool Picking => picking;
     public bool IsSelected
     {
@@ -30,41 +30,55 @@ public sealed class Row(Item item, DateOnly baseDate, bool isToday, WorkDays cal
             PropertyChanged?.Invoke(this, new(nameof(IsChecked)));
         }
     }
+    public bool? Drop
+    {
+        get => drop;
+        set
+        {
+            if (drop == value) return;
+            drop = value;
+            PropertyChanged?.Invoke(this, new(nameof(DropAt)));
+            PropertyChanged?.Invoke(this, new(nameof(DropVisibility)));
+        }
+    }
+    public VerticalAlignment DropAt => drop == true ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+    public Visibility DropVisibility => drop is null ? Visibility.Collapsed : Visibility.Visible;
+
     public bool IsChecked => picking ? selected : item.Done;
     public bool IsDone => item.Done;
-    public bool IsPast => endDays < 0;
-    bool Ongoing => days < 0 && endDays >= 0;
-    public bool IsMuted => IsPast || item.Done;
-    public bool IsSoon => !item.IsMemo && !item.Done && days <= 3 && !IsPast;
-    public string Before => days > 0 ? "あと " : "";
-    public string Number => Ongoing ? "期間中" : days == 0 ? isToday ? "今日" : "当日" : Math.Abs(days).ToString();
-    public string After => days > 0 ? " 日" : IsPast ? " 日前" : "";
-    public double NumberSize => IsMuted ? 20 : Math.Abs(days) >= 1000 || Ongoing ? 22 : days == 0 ? 26 : 30;
-    public string SubText { get; } = item.IsMemo || item.Done ? "" : SubOf(item, baseDate, isToday, cal);
-    public Visibility SubVisibility => SubText == "" ? Visibility.Collapsed : Visibility.Visible;
-    public bool HasTimeLeft => isToday && days == 0 && SubText != "";
-    public string DateText { get; } = item.IsMemo ? "" : WhenOf(item);
+    public bool IsPinned => item.Pin is not null;
+    bool Listed => !item.IsMemo && !item.Done;
 
-    static string SubOf(Item item, DateOnly baseDate, bool isToday, WorkDays cal)
+    static string Text(int? n) => n is { } x ? x.ToString("N0") : "—";
+    public string Total => Text(count.Total);
+    public string Business => Text(count.Business);
+    public string Office => Text(count.Office);
+    public string DateText { get; } = item.IsMemo ? "" : item.Date.ToString("yyyy年M月d日（ddd）", Ja) + (item.Time is { } t ? $" {t:HH\\:mm}" : "");
+    public string Tag { get; } = item.IsMemo || item.Done ? "" : TagOf(item, official);
+    static string TagOf(Item item, int official)
     {
-        var (days, end) = (Model.DaysUntil(item.Date, baseDate), Model.DaysUntil(item.LastDate, baseDate));
-        if (days > 0) return cal.Count(baseDate, item.Date) is { } n ? $"出社 {n}日" : "";
-        if (days == 0) return isToday ? Model.TimeLeft(item, DateTime.Now) : "";
-        return end < 0 ? "" : end == 0 ? "最終日" : $"残り{end}日";
+        var s = Model.IsExpired(item, DateTime.Now) ? "　期限経過" : Model.TimeLeft(item, DateTime.Now) is { Length: > 0 } left ? $"　{left}" : "";
+        return item.Date.Year > official ? s + "　暫定" : s;
     }
 
-    static string WhenOf(Item item)
-    {
-        static string Day(DateOnly d) => d.ToString("yyyy年M月d日（ddd）", Ja);
-        var start = Day(item.Date) + (item.Time is { } t ? $" {t:HH\\:mm}" : "");
-        if (item.EndDate is { } end) return $"{start} 〜 {Day(end)}{(item.Time is null ? "" : $" {item.EndTime:HH\\:mm}")}";
-        return item.Time is not null && item.EndTime != item.Time ? $"{start}〜{item.EndTime:HH\\:mm}" : start;
-    }
+    public bool HasBack => stage is { Background: true };
+    public bool HasInk => stage is not null;
+    static Color ColorOf(Stage s) => (Color)ColorConverter.ConvertFromString(s.Color);
+    public Brush? Back => HasBack ? new SolidColorBrush(ColorOf(stage!)) : null;
+    /// <summary>文字の色。背景に色をつけた時は、その上で読める色</summary>
+    public Brush? Ink => stage is null ? null : new SolidColorBrush(!stage.Background ? ColorOf(stage)
+        : ColorOf(stage) is var c && c.R * 0.299 + c.G * 0.587 + c.B * 0.114 < 140 ? Colors.White : Color.FromRgb(0x19, 0x23, 0x1f));
 
+    public string Star => IsPinned ? "★" : "☆";
+    public string StarHint => IsPinned ? "押すと固定を外す。引っぱると並べ替え" : "一番上に固定";
+    public string StarName => IsPinned ? $"{item.Title}の固定を外す" : $"{item.Title}を固定";
+    public Visibility StarVisibility => Listed && !picking ? Visibility.Visible : Visibility.Collapsed;
     public string Hint => picking ? "選択" : "編集";
     public string CheckName => picking ? $"{item.Title}を選択" : $"{item.Title}を完了にする";
-    public string FullName => item.IsMemo ? item.Title : $"{Before}{Number}{After} {SubText} {item.Title} {DateText}";
-    public Visibility DaysVisibility => item.IsMemo ? Visibility.Collapsed : Visibility.Visible;
+    public string FullName => item.IsMemo ? item.Title : !Listed ? $"{item.Title} {DateText}"
+        : $"{item.Title} {DateText}{Tag} 全日数{Total}日 土日祝を除く{Business}日 出社{Office}日";
+    public Visibility DateVisibility => item.IsMemo ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility CountVisibility => Listed ? Visibility.Visible : Visibility.Collapsed;
     public Visibility NoteVisibility => item.Note == "" ? Visibility.Collapsed : Visibility.Visible;
 }
 
@@ -73,7 +87,7 @@ public partial class MainWindow : Window
     readonly Store store;
     readonly DispatcherTimer undoTimer = new() { Interval = TimeSpan.FromSeconds(10) };
     readonly DispatcherTimer dayTimer = new() { Interval = TimeSpan.FromSeconds(10) };
-    DateTime shown;
+    string shown = "";
     DateOnly? fixedBase; // 基準日。null なら常に今日（開き直すと今日に戻る）
     DateTime lastSync;
     Item[] undo = [];
@@ -87,6 +101,7 @@ public partial class MainWindow : Window
     {
         this.store = store;
         InitializeComponent();
+        PaceBox.ItemsSource = new[] { 0, 0.5, 1, 2, 3, 4, 5 };
         store.Changed += Render;
         undoTimer.Tick += (_, _) => HideUndo();
         dayTimer.Tick += (_, _) => Tick();
@@ -97,15 +112,12 @@ public partial class MainWindow : Window
     }
 
     static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
-    static DateTime Minute => DateTime.Now.Date.AddMinutes(Math.Floor(DateTime.Now.TimeOfDay.TotalMinutes));
 
-    /// <summary>開いたまま日付が変わった時は残り日数を、今日の時刻つき予定がある時は残り時間を更新する</summary>
-    void Tick()
-    {
-        if (shown == Minute) return;
-        if (shown.Date != Minute.Date || Upcoming.Items.OfType<Row>().Any(r => r.HasTimeLeft)) Render();
-        else shown = Minute;
-    }
+    /// <summary>時刻とともに変わる表示。開いたままでも、残り時間・期限経過・期日前の色を今の時刻に合わせる</summary>
+    string Live() => Today + string.Join("|", store.Items.Where(i => i is { IsSchedule: true, Deleted: false, Done: false })
+        .Select(i => (Model.IsExpired(i, DateTime.Now), Model.TimeLeft(i, DateTime.Now), Model.ActiveStage(i, DateTime.Now)?.Limit)));
+
+    void Tick() { if (shown != Live()) Render(); }
 
     void SetBase(DateOnly? date)
     {
@@ -122,6 +134,108 @@ public partial class MainWindow : Window
     void BaseToday_Click(object s, RoutedEventArgs e) => SetBase(null);
     void Work_Click(object s, RoutedEventArgs e) => new WorkWindow(store, fixedBase ?? Today) { Owner = this }.ShowDialog();
 
+    // ---- 数え方と並べ替え ----
+
+    Item Prefs => new WorkDays(store.Items).Prefs;
+    void Pace_Changed(object s, SelectionChangedEventArgs e)
+    {
+        // 保存内容を表示した時にも呼ばれるので、変わった時だけ保存する
+        if (PaceBox.SelectedItem is double pace && pace != Prefs.Pace) store.Put(Prefs with { Pace = pace });
+    }
+    void Include_Changed(object s, RoutedEventArgs e)
+    {
+        var include = IncludeBox.IsChecked == true;
+        if (include != Prefs.Include) store.Put(Prefs with { Include = include });
+    }
+    void Sort_Click(object s, RoutedEventArgs e)
+    {
+        var (key, now) = ((string)((Button)s).Tag, Prefs);
+        store.Put(now with { Sort = key, Desc = now.Sort == key && !now.Desc });
+    }
+
+    void RenderColumns(Item prefs)
+    {
+        foreach (var b in Columns.Children.OfType<Button>().Concat(((StackPanel)Columns.Children[0]).Children.OfType<Button>()))
+        {
+            var key = (string)b.Tag;
+            var on = key == prefs.Sort;
+            var name = key switch { "title" => "項目名", "date" => "締め切り日", "total" => "全日数", "business" => "土日祝を除く", _ => "出社" };
+            b.Content = name + (on ? prefs.Desc ? "▼" : "▲" : "");
+            b.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
+            b.ToolTip = on ? $"{(prefs.Desc ? "降順" : "昇順")}。押すと逆順" : "押すと並べ替え";
+        }
+    }
+
+    // ---- ★固定。押すと付け外し、引っぱると★どうしで並べ替え ----
+
+    Row? dragRow;
+    Point dragFrom;
+    bool dragging;
+
+    void Star_Click(object s, RoutedEventArgs e) => store.Put(Model.TogglePin(store.Items, RowOf(s).Item));
+
+    void Star_Down(object s, MouseButtonEventArgs e)
+    {
+        dragRow = RowOf(s).IsPinned ? RowOf(s) : null;
+        dragFrom = e.GetPosition(this);
+    }
+
+    void Star_Move(object s, MouseEventArgs e)
+    {
+        if (dragRow is null || e.LeftButton != MouseButtonState.Pressed) return;
+        if (!dragging && (e.GetPosition(this) - dragFrom).Length < 8) return;
+        dragging = true;
+        foreach (var r in Upcoming.Items.OfType<Row>().Where(r => r.IsPinned))
+        {
+            var box = (FrameworkElement)Upcoming.ItemContainerGenerator.ContainerFromItem(r);
+            var y = e.GetPosition(box).Y;
+            r.Drop = r != dragRow && y >= 0 && y < box.ActualHeight ? y > box.ActualHeight / 2 : null;
+        }
+    }
+
+    void Star_Up(object s, MouseButtonEventArgs e)
+    {
+        if (!dragging) { dragRow = null; return; }
+        e.Handled = true; // 引っぱった時は、★の付け外しにしない
+        var (id, target) = (dragRow!.Item.Id, Upcoming.Items.OfType<Row>().FirstOrDefault(r => r.Drop is not null));
+        var changed = target is null ? [] : Model.MovePin(store.Items, id, target.Item.Id, target.Drop == true);
+        (dragging, dragRow) = (false, null);
+        ((Button)s).ReleaseMouseCapture();
+        if (changed.Length > 0) store.Put(changed);
+        else Render(); // 引っぱっている間に止めていた描き直し
+    }
+
+    void Star_Lost(object s, MouseEventArgs e)
+    {
+        if (!dragging) return;
+        (dragging, dragRow) = (false, null);
+        Render();
+    }
+
+    void Star_KeyDown(object s, KeyEventArgs e)
+    {
+        var step = e.Key switch { Key.Up => -1, Key.Down => 1, _ => 0 };
+        if (step == 0 || !RowOf(s).IsPinned) return;
+        e.Handled = true;
+        var pins = Upcoming.Items.OfType<Row>().Where(r => r.IsPinned).ToList();
+        var (id, next) = (RowOf(s).Item.Id, pins.IndexOf(RowOf(s)) + step);
+        if (next < 0 || next >= pins.Count) return;
+        store.Put(Model.MovePin(store.Items, id, pins[next].Item.Id, step > 0));
+        // 描き直した後も、同じ★で続けて動かせるようにする
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (Upcoming.Items.OfType<Row>().FirstOrDefault(r => r.Item.Id == id) is { } row)
+                StarIn(Upcoming.ItemContainerGenerator.ContainerFromItem(row))?.Focus();
+        });
+    }
+
+    static Button? StarIn(DependencyObject? parent)
+    {
+        if (parent is null or Button { Tag: "Star" }) return parent as Button;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            if (StarIn(VisualTreeHelper.GetChild(parent, i)) is { } found) return found;
+        return null;
+    }
 
     void SyncNow()
     {
@@ -131,31 +245,34 @@ public partial class MainWindow : Window
 
     void Render()
     {
-        shown = Minute;
+        if (dragging) return;
+        shown = Live();
         var (basis, cal) = (fixedBase ?? Today, new WorkDays(store.Items));
         BaseBox.SelectedDate = basis.ToDateTime(TimeOnly.MinValue);
         BaseToday.IsEnabled = fixedBase is not null;
+        PaceBox.SelectedItem = PaceBox.Items.OfType<double>().MinBy(p => Math.Abs(p - cal.Prefs.Pace));
+        IncludeBox.IsChecked = cal.Prefs.Include;
+        RenderColumns(cal.Prefs);
+        Formula.Text = $"出社は、土日祝・会社休日・有休を除いた日数 × 週{cal.Prefs.Pace}日 ÷ 5 の概算です。「暫定」は、祝日がまだ公表されていない年です。";
         TodayText.Text = DateTime.Now.ToString("M月d日 dddd", new CultureInfo("ja-JP"));
-        var rows = store.Items.Where(i => !i.Deleted && (i.IsMemo || i.IsSchedule)).Select(i => new Row(i, basis, fixedBase is null, cal, picking == i.IsMemo, selected.Contains(i.Id))).ToList();
-        var schedules = rows.Where(r => !r.Item.IsMemo).OrderBy(r => r.Days).ThenBy(r => r.Item.Time ?? TimeOnly.MinValue).ThenBy(r => r.Item.CreatedAt).ToList();
-        var memos = rows.Where(r => r.Item.IsMemo).OrderByDescending(r => r.Item.CreatedAt).ToList();
-        var upcoming = schedules.Where(r => !r.IsDone && !r.IsPast).ToList();
-        var past = schedules.Where(r => !r.IsDone && r.IsPast).Reverse().ToList();
-        var scheduleDone = schedules.Where(r => r.IsDone).Reverse().ToList();
+        Row Make(Item i) => new(i, i.IsMemo ? default : cal.Count(basis, i.Date), cal.Official, picking == i.IsMemo, selected.Contains(i.Id));
+        var live = store.Items.Where(i => !i.Deleted).ToList();
+        var upcoming = Model.Order(live, cal, basis).Select(Make).ToList();
+        var scheduleDone = live.Where(i => i is { IsSchedule: true, Done: true }).OrderByDescending(i => i.Deadline).Select(Make).ToList();
+        var memos = live.Where(i => i.IsMemo).OrderByDescending(i => i.CreatedAt).Select(Make).ToList();
         var open = memos.Where(r => !r.IsDone).ToList();
         var done = memos.Where(r => r.IsDone).ToList();
-        (Upcoming.ItemsSource, Past.ItemsSource, Open.ItemsSource, Done.ItemsSource) = (upcoming, past, open, done);
+        (Upcoming.ItemsSource, Open.ItemsSource, Done.ItemsSource) = (upcoming, open, done);
+        Columns.Visibility = Show(upcoming.Count > 0);
         ScheduleDone.ItemsSource = scheduleDone;
         ScheduleDoneBox.Visibility = Show(scheduleDone.Count > 0);
         ScheduleDoneBox.Header = $"完了 {scheduleDone.Count}件";
-        ScheduleSelect.Visibility = Show(schedules.Count > 0);
+        ScheduleSelect.Visibility = Show(upcoming.Count + scheduleDone.Count > 0);
         MemoSelect.Visibility = Show(memos.Count > 0);
         RenderSelection();
         ScheduleEmpty.Visibility = Show(upcoming.Count == 0);
         MemoEmpty.Visibility = Show(open.Count == 0);
-        PastBox.Visibility = Show(past.Count > 0);
         DoneBox.Visibility = Show(done.Count > 0);
-        PastBox.Header = $"過ぎた予定 {past.Count}件";
         DoneBox.Header = $"完了 {done.Count}件";
 
         var known = store.Auth.Account.Email != "";
@@ -228,7 +345,7 @@ public partial class MainWindow : Window
         var rows = new List<Row>();
         void Add(ItemsControl list, Expander? box = null) { if (box?.IsExpanded != false) rows.AddRange(list.Items.OfType<Row>()); }
         if (picking == true) { Add(Open); Add(Done, DoneBox); }
-        else { Add(Upcoming); Add(Past, PastBox); Add(ScheduleDone, ScheduleDoneBox); }
+        else { Add(Upcoming); Add(ScheduleDone, ScheduleDoneBox); }
         var every = rows.Count > 0 && rows.All(r => r.IsSelected);
         selected.Clear();
         if (!every) selected.UnionWith(rows.Select(r => r.Item.Id));

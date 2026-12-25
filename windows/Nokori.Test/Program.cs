@@ -31,9 +31,14 @@ if (args.Contains("--seed"))
         { st.Put(new Item { Id = Guid.NewGuid().ToString(), Title = title, Note = note, Date = t.AddDays(days), CreatedAt = Model.Now }); await st.SyncAsync(); }
     foreach (var (title, done, note) in new[] { ("プリンターのインクを買う", false, "BCI-381 黒\n予備も1つ"), ("写真の整理", false, ""), ("保険証の住所変更", true, "") })
         { st.Put(new Item { Id = Guid.NewGuid().ToString(), IsMemo = true, Title = title, Note = note, Done = done, CreatedAt = Model.Now }); await st.SyncAsync(); }
-    st.Put(new Item { Id = "timed", Title = "打合せ", Date = t.AddDays(16), Time = new(14, 0), EndTime = new(15, 30), CreatedAt = 1 },
-        new Item { Id = "late", Title = "夕食", Date = t, Time = new(23, 50), EndTime = new(23, 59), CreatedAt = 1 },
-        new Item { Id = "trip", Title = "旅行", Date = t.AddDays(-1), EndDate = t.AddDays(1), CreatedAt = 1 },
+    Stage Mark(double amount, string color, bool back = true) => new(true, amount, false, back, color);
+    st.Put(new Item { Id = "timed", Title = "打合せ", Date = t.AddDays(16), Time = new(14, 0), CreatedAt = 1 },
+        new Item { Id = "late", Title = "夕食", Date = t, Time = new(23, 50), CreatedAt = 1 },
+        new Item { Id = "retire", Title = "定年退職", Date = new(2029, 3, 31), Pin = 1, CreatedAt = 1 },
+        new Item { Id = "exam", Title = "試験", Date = t.AddDays(60), Pin = 2, CreatedAt = 1 },
+        new Item { Id = "c1", Title = "見積もり提出", Date = t.AddDays(3), Stages = [Mark(7, "#ffe0b2")], CreatedAt = 1 },
+        new Item { Id = "c2", Title = "濃い背景", Date = t.AddDays(4), Stages = [Mark(7, "#1a3a6b")], CreatedAt = 1 },
+        new Item { Id = "c3", Title = "文字の色", Date = t.AddDays(5), Stages = [Mark(7, "#c2185b", false)], CreatedAt = 1 },
         new Item { Id = WorkDays.DayoffId(t.AddDays(7)), Type = "dayoff", Date = t.AddDays(7), Kind = "paid" });
     await st.SyncAsync();
     Console.WriteLine($"{st.State} {st.Items.Count}件");
@@ -50,8 +55,6 @@ void Eq<T>(string name, T a, T b)
 string Throws(Action f) { try { f(); return ""; } catch (Exception e) { return e.GetType().Name; } }
 
 var today = new DateOnly(2026, 12, 23);
-Eq("今日は0日", Model.DaysUntil(today, today), 0);
-Eq("年をまたぐ", Model.DaysUntil(new(2027, 1, 1), today), 9);
 var s = new Item { Id = "a", Title = "x", Date = new(2026, 12, 25), CreatedAt = 1 };
 var b = Model.Put([], s, 100);
 var pc = Model.Put(b, s with { Title = "PC" }, 200);
@@ -69,23 +72,50 @@ Eq("IDとシークレットの入れ違いを検出", (Throws(() => ClientFile.P
 // 時刻と出社日（期待値は Web 版の test.js と同じ）
 Item One(string extra) => Model.Parse($"{{\"version\":1,\"items\":[{{\"id\":\"a\",\"type\":\"schedule\",\"updatedAt\":1,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"done\":false,{extra}}}]}}")[0];
 string Items(params Item[] x) => Model.Serialize(x)["{\"version\":1,\"items\":".Length..^1];
-Eq("時刻つきの保存形式", Items(One("\"date\":\"2026-12-25\",\"time\":\"09:00\",\"endTime\":\"10:30\",\"endDate\":\"2026-12-26\"")), "[{\"id\":\"a\",\"type\":\"schedule\",\"updatedAt\":1,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"done\":false,\"endDate\":\"2026-12-26\",\"endTime\":\"10:30\",\"time\":\"09:00\",\"date\":\"2026-12-25\"}]");
-Eq("おかしな時刻と終了を直す", (One("\"date\":\"2026-12-25\",\"time\":\"25:00\"").Time, One("\"date\":\"2026-12-25\",\"time\":\"10:00\",\"endTime\":\"09:00\"").EndTime, One("\"date\":\"2026-12-25\",\"endDate\":\"2026-12-01\"").EndDate), (null, new TimeOnly(10, 0), null));
-var timed = One("\"date\":\"2026-12-25\",\"time\":\"14:00\",\"endTime\":\"15:00\"");
-Eq("以前の版が時刻を落としても残る", Model.Merge([[timed], [One("\"date\":\"2026-12-25\"")]], 2)[0].Time, new TimeOnly(14, 0));
-Eq("残り時間", string.Join(" ", new[] { "10:40", "12:00", "13:59", "14:00", "15:00" }.Select(t => Model.TimeLeft(timed, DateTime.Parse($"2026-12-25T{t}")))), "あと3時間20分 あと2時間 あと1分 進行中 終了");
+const string At = "\"date\":\"2026-12-25\"", Orange = "\"color\":\"#ffe0b2\"";
+string St(string amount, string hours) => $"{{\"on\":true,\"amount\":{amount},\"hours\":{hours},\"bg\":true,{Orange}}}";
+Eq("時刻・段階・固定の保存形式", Items(One($"{At},\"pin\":2,\"time\":\"09:00\",\"stages\":[{St("7.5", "false").Replace("ffe0b2", "FFE0B2")},{St("3", "true").Replace("\"bg\":true", "\"bg\":false")}]")), "[{\"id\":\"a\",\"type\":\"schedule\",\"updatedAt\":1,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"done\":false,\"time\":\"09:00\",\"stages\":[{\"on\":true,\"amount\":7.5,\"hours\":false,\"bg\":true,\"color\":\"#ffe0b2\"},{\"on\":true,\"amount\":3,\"hours\":true,\"bg\":false,\"color\":\"#ffe0b2\"}],\"pin\":2,\"date\":\"2026-12-25\"}]");
+Eq("以前の期間つき予定は、終わりが締め切り", One($"{At},\"time\":\"09:00\",\"endTime\":\"10:30\",\"endDate\":\"2026-12-26\"").Deadline, new DateTime(2026, 12, 26, 10, 30, 0));
+Eq("以前の1日の予定は、開始時刻のまま", One($"{At},\"time\":\"09:00\",\"endTime\":\"10:30\"").Deadline, new DateTime(2026, 12, 25, 9, 0, 0));
+Eq("おかしな値を除く", (One($"{At},\"time\":\"25:00\"").Time, One($"{At},\"stages\":[{St("1", "false").Replace("\"on\":true", "\"on\":false")}]").Stages, One($"{At},\"pin\":\"x\"").Pin), (null, null, null));
+foreach (var (name, extra) in new[] { ("時刻", "\"time\":\"09:00\""), ("段階", $"\"stages\":[{St("1", "false")}]"), ("固定", "\"pin\":1") })
+    Eq($"以前の版が{name}を落としても残る", Items(Model.Merge([[One(At)], [One($"{At},{extra}")]], 2)[0]), Items(One($"{At},{extra}")));
+DateTime T(string t) => DateTime.Parse(t);
+var ev = One($"{At},\"time\":\"14:00\"");
+Eq("残り時間", string.Join(" ", new[] { "24T14:00", "25T10:40", "25T12:00", "25T13:59", "25T14:00", "25T14:01" }.Select(t => Model.TimeLeft(ev, T($"2026-12-{t}")))), " あと3時間20分 あと2時間 あと1分 あと0分 ");
+Eq("期限経過は時刻で決まる", (Model.IsExpired(ev, T("2026-12-25T14:00")), Model.IsExpired(ev, T("2026-12-25T14:01")), Model.IsExpired(One(At), T("2026-12-25T23:59")), Model.IsExpired(One(At), T("2026-12-26T00:00"))), (false, true, false, true));
+var al = One($"{At},\"time\":\"12:00\",\"stages\":[{St("7", "false")},{St("3", "true")}]");
+Eq("期日前の表示", string.Join(" ", new[] { "17T12:00", "18T12:00", "23T12:00", "25T09:00", "25T13:00" }.Select(t => Model.ActiveStage(al, T($"2026-12-{t}"))?.Amount.ToString() ?? "-")), "- 7 7 3 3");
+Item P(string id, string date, int? pin = null) => new() { Id = id, Title = id, UpdatedAt = 1, CreatedAt = 1, Date = DateOnly.Parse(date), Pin = pin };
+Item[] pins = [P("A", "2029-01-01", 1), P("B", "2028-01-01", 2), P("C", "2027-01-01"), P("D", "2027-02-01")];
+var prefs = new Item { Id = "prefs", Type = "prefs", UpdatedAt = 1 };
+string Ids(Item p) => string.Concat(Model.Order([.. pins, p], new WorkDays([.. pins, p]), today).Select(i => i.Id));
+Eq("固定が先。残りを並べ替え", (Ids(prefs), Ids(prefs with { Desc = true }), Ids(prefs with { Sort = "total", Desc = true })), ("ABCD", "ABDC", "ABDC"));
+Eq("固定の並べ替え", string.Join(" ", Model.MovePin(pins, "B", "A", false).Select(i => i.Id + i.Pin)), "B1 A2");
+Eq("固定していないものへは動かない", (Model.MovePin(pins, "A", "C", true).Length, Model.MovePin(pins, "C", "A", true).Length, Model.MovePin(pins, "A", "A", true).Length), (0, 0, 0));
+Eq("固定の付け外し", (Model.TogglePin(pins, pins[2]).Pin, Model.TogglePin(pins, pins[0]).Pin), (3, null));
 string Hol(int y) => string.Join(" ", WorkDays.HolidaysOf(y).Keys.Order().Select(d => d.ToString("MM-dd")));
 Eq("2026年の祝日", Hol(2026), "01-01 01-12 02-11 02-23 03-20 04-29 05-03 05-04 05-05 05-06 07-20 08-11 09-21 09-22 09-23 10-12 11-03 11-23");
 Eq("2027年の祝日", Hol(2027), "01-01 01-11 02-11 02-23 03-21 03-22 04-29 05-03 05-04 05-05 07-19 08-11 09-20 09-23 10-11 11-03 11-23");
-int? Cnt(Item[] x, string from, string to) => new WorkDays(x).Count(DateOnly.Parse(from), DateOnly.Parse(to));
+string Cnt(Item[] x, string from, string to) => new WorkDays(x).Count(DateOnly.Parse(from), DateOnly.Parse(to)) is var c ? $"{c.Total} {c.Business} {c.Office}" : "";
 Item Off(string d, string kind) => new() { Id = "dayoff:" + d, Type = "dayoff", UpdatedAt = 1, Date = DateOnly.Parse(d), Kind = kind };
-var work = new Item { Id = "work", Type = "work", UpdatedAt = 1, Weekdays = 0b1010 };
-Eq("平日だけ数える", Cnt([], "2026-12-23", "2026-12-28"), 3);
-Eq("祝日を除く", Cnt([], "2026-12-30", "2027-01-04"), 2);
-Eq("曜日の設定", Cnt([work], "2026-12-27", "2027-01-03"), 2);
-Eq("会社休日・有休・出社する日", Cnt([Off("2026-12-29", "company"), Off("2026-12-30", "paid"), Off("2027-01-01", "work")], "2026-12-27", "2027-01-03"), 3);
-const string Settings = "[{\"id\":\"work\",\"type\":\"work\",\"updatedAt\":1,\"weekdays\":[1,3],\"holidays\":false},{\"id\":\"dayoff:2026-12-29\",\"type\":\"dayoff\",\"updatedAt\":1,\"day\":\"2026-12-29\",\"kind\":\"paid\"}]";
-Eq("設定の保存形式", Items(work, Off("2026-12-29", "paid")), Settings);
+var incl = prefs with { Include = true };
+Eq("全日数と土日祝を除く日数", (Cnt([], "2026-11-26", "2029-03-31"), Cnt([], "2027-03-19", "2027-03-22")), ("856 576 230", "3 0 0"));
+Eq("基準日も含める", Cnt([incl], "2026-11-26", "2029-03-31"), "857 577 231");
+Eq("過去と当日は0日", (Cnt([], "2026-11-26", "2026-11-25"), Cnt([], "2026-11-26", "2026-11-26"), Cnt([incl], "2026-11-26", "2026-11-26")), ("0 0 0", "0 0 0", "1 1 0"));
+Eq("会社休日・有休を除く。土日と重なっても二重に引かない", Cnt([Off("2026-11-28", "company"), Off("2026-11-30", "paid")], "2026-11-26", "2026-11-30"), "4 1 0");
+Eq("以前の「出社する日」は数え方に使わない", Cnt([Off("2026-11-28", "work")], "2026-11-26", "2026-11-30"), "4 2 1");
+Eq("週の出社日数", string.Join(" ", new[] { 0, 0.5, 3, 5 }.Select(p => Cnt([prefs with { Pace = p }], "2026-12-23", "2026-12-30").Split(' ')[2])), "0 1 3 5");
+Eq("以前の曜日の設定を引き継ぐ", new WorkDays([new Item { Id = "work", Type = "work", Weekdays = 0b101010 }]).Prefs.Pace, 3);
+Eq("遠すぎる日", Cnt([], "2026-01-01", "2099-01-01").EndsWith("  "), true);
+string Csv(IEnumerable<string> days) => string.Join("\r\n", ["国民の祝日・休日月日,名称", "2025/1/1,元日", .. days.Select(d => $"2027/{d},x")]);
+var got = WorkDays.ParseHolidayCsv(Csv(["1/4", .. Enumerable.Range(1, 15).Select(i => $"8/{i}")]));
+Eq("祝日CSVを読む", (got.Length, got[0].Id, got[0].Days.Length, got[0].Days[0]), (1, "holidays:2027", 16, new DateOnly(2027, 1, 4)));
+Eq("CSVの年は公式の祝日に置き換える", (Cnt(got, "2027-01-03", "2027-01-04"), Cnt(got, "2027-01-10", "2027-01-11"), Cnt([], "2027-01-10", "2027-01-11")), ("1 0 0", "1 1 0", "1 0 0"));
+Eq("1年分そろわないCSVを断る", Throws(() => WorkDays.ParseHolidayCsv(Csv(["1/1"]))), "InvalidDataException");
+Eq("暫定の年", (new WorkDays([]).Official, new WorkDays([new Item { Id = "holidays:2028", Type = "holidays", Days = [new(2028, 1, 1)] }]).Official), (2027, 2028));
+const string Settings = "[{\"id\":\"prefs\",\"type\":\"prefs\",\"updatedAt\":1,\"pace\":2.5,\"include\":true,\"sort\":\"office\",\"desc\":true},{\"id\":\"dayoff:2026-12-29\",\"type\":\"dayoff\",\"updatedAt\":1,\"day\":\"2026-12-29\",\"kind\":\"paid\"},{\"id\":\"holidays:2027\",\"type\":\"holidays\",\"updatedAt\":1,\"days\":[\"2027-01-01\"]}]";
+Eq("設定の保存形式", Items(prefs with { Pace = 2.5, Include = true, Sort = "office", Desc = true }, Off("2026-12-29", "paid"), new Item { Id = "holidays:2027", Type = "holidays", UpdatedAt = 1, Days = [new(2027, 1, 1)] }), Settings);
 Eq("設定を読み直しても同じ", Items([.. Model.Parse($"{{\"version\":1,\"items\":{Settings}}}")]), Settings);
 
 // ここからダミーのGoogleとの通し
