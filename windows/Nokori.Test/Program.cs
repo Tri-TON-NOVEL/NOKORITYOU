@@ -32,7 +32,21 @@ if (args is ["--open", var who, var pass])
     st.ConfirmPassword = _ => Task.FromResult<string?>(pass);
     st.SetUser(who, pass);
     await st.SyncAsync();
-    Console.WriteLine($"{st.State} {st.Detail} 管理者:{st.Admin} [{string.Join(",", st.Items.Where(i => !i.Deleted).Select(i => i.Title))}]");
+    Console.WriteLine($"{st.State} {st.Detail} [{string.Join(",", st.Items.Where(i => !i.Deleted).Select(i => i.Title))}]");
+    Directory.Delete(folder, true);
+    return 0;
+}
+// 使い方: --reset 名前 パスワード 。ダミーのユーザー一覧を出し、初期化する。名前が - なら一覧だけ
+if (args is ["--reset", var whom, var renewed])
+{
+    using var h = new HttpClient();
+    var folder = Path.Combine(Path.GetTempPath(), "nokori-open-" + Guid.NewGuid().ToString("N"));
+    var au = new Auth(h, Endpoints.Dummy, new LocalFiles(folder), url => _ = Browse(h, url));
+    au.SetClient("123-abc.apps.googleusercontent.com", "dummy-secret");
+    await au.LoginAsync(CancellationToken.None);
+    var tool = new ResetTool(au, new Drive(h, Endpoints.Dummy));
+    Console.WriteLine(string.Join(" / ", (await tool.ListAsync()).Select(m => $"{m.User}:{(m.Problem == "" ? "初期化できる" : m.Problem)}")));
+    if (whom != "-") await tool.ResetAsync(whom, renewed);
     Directory.Delete(folder, true);
     return 0;
 }
@@ -223,7 +237,7 @@ async Task UserTests()
     a.ConfirmPassword = _ => Task.FromResult<string?>(Taro);
     a.SetUser("太郎", Taro);
     await a.SyncAsync();
-    Eq("最初に登録した人が前のデータを引き継ぎ、管理者になる", (await Names(), Titles(a), a.State, a.Admin), ("nokori-data-太郎.json\nnokori-admin.json", "前から", SyncState.Saved, "太郎"));
+    Eq("最初に登録した人が前のデータを引き継ぎ、初期化用の鍵ができる", (await Names(), Titles(a), a.State), ("nokori-data-太郎.json\nnokori-admin.json", "前から", SyncState.Saved));
     Eq("クラウドの中身は読めない", (await Dump()).Contains("前から"), false);
     await b.SyncAsync();
     Eq("他の端末には名前を求める", (b.State, string.Join(",", b.Users)), (SyncState.UserRequired, "太郎"));
@@ -242,8 +256,11 @@ async Task UserTests()
     d.SetUser("花子", Hana);
     await d.SyncAsync();
     Eq("他の端末でもパスワードで開ける", Titles(d), "花子の用事");
-    Eq("管理者でない人は、他の人のパスワードを変えられない", await Fails(() => d.ChangePasswordAsync("太郎", "stolen-pass")), true);
-    await a.ChangePasswordAsync("花子", "reset-pass-1");
+    var tool = new ResetTool(a.Auth, new Drive(http, Endpoints.Dummy));
+    async Task<string> List() => string.Join(",", (await tool.ListAsync()).Select(m => m.User + (m.Problem == "" ? "" : "×")));
+    Eq("初期化アプリの一覧", await List(), "太郎,花子");
+    Eq("いない人は初期化できない", await Fails(() => tool.ResetAsync("次郎", "reset-pass-1")), true);
+    await tool.ResetAsync("花子", "reset-pass-1");
     d.Put(Memo("h2", "初期化の後"));
     await d.SyncAsync();
     Eq("初期化しても、使っている端末はそのまま使える", d.State, SyncState.Saved);
@@ -255,7 +272,40 @@ async Task UserTests()
     e1.SetUser("花子", "reset-pass-1");
     await e1.SyncAsync();
     Eq("初期化したパスワードで、データが残っている", Titles(e1), "初期化の後,花子の用事");
-    await e1.ChangePasswordAsync("花子", Hana);
+    await e1.ChangePasswordAsync(Hana);
+    var e2 = Open("u5");
+    await Login(e2);
+    e2.SetUser("花子", Hana);
+    await e2.SyncAsync();
+    Eq("自分で変えたパスワードで開ける", (e2.State, Titles(e2)), (SyncState.Saved, "初期化の後,花子の用事"));
+
+    // 以前の版: 最初にパスワードを付けた太郎が管理者で、秘密鍵は太郎のデータの鍵で暗号化され、太郎の分は包まれていない
+    var (drive, token) = (new Drive(http, Endpoints.Dummy), a.Auth.GetAccessToken());
+    var (cloud, adminId) = await drive.ListAsync(token, default);
+    var now = Vault.ParseFile(await drive.DownloadAsync(token, adminId!, default));
+    var before = new System.Text.Json.Nodes.JsonObject
+    {
+        ["version"] = 1, ["id"] = (string)now["id"]!, ["user"] = "太郎", ["publicKey"] = (string)now["publicKey"]!,
+        ["privateKey"] = Vault.Seal(a.Auth.Account.Key, Convert.FromBase64String((string)now["privateKey"]!)),
+    };
+    await drive.UpdateAsync(token, adminId!, before.ToJsonString(), default);
+    var taroFile = cloud.Single(f => f.User == "太郎").Id;
+    var taroRaw = Vault.ParseFile(await drive.DownloadAsync(token, taroFile, default));
+    taroRaw["admin"] = null;
+    await drive.UpdateAsync(token, taroFile, taroRaw.ToJsonString(), default);
+    Eq("以前の版の管理者のままなら、まだ初期化できない", (await List(), await Fails(() => tool.ResetAsync("花子", Hana))), ("太郎×,花子×", true));
+    a = Open("u1");
+    await a.SyncAsync();
+    Eq("以前の管理者が開くと、全員を初期化できる", (a.State, await List()), (SyncState.Saved, "太郎,花子"));
+    await tool.ResetAsync("太郎", Taro);
+    await tool.ResetAsync("花子", Hana);
+    before["privateKey"] = Vault.Seal(Vault.NewKey(), [1]);
+    await drive.UpdateAsync(token, adminId!, before.ToJsonString(), default);
+    a = Open("u1");
+    await a.SyncAsync();
+    await d.SyncAsync();
+    var (_, nextId) = await drive.ListAsync(token, default);
+    Eq("以前の鍵を直せない時は作り直す", (a.State, nextId != adminId, (await Names()).Split('\n').Length, await List()), (SyncState.Saved, true, 3, "太郎,花子"));
     d.Put(d.Items.Single(i => i.Id == "h2") with { Deleted = true });
     await d.SyncAsync();
     await b.SyncAsync();

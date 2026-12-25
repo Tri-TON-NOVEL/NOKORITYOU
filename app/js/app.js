@@ -553,43 +553,20 @@ function openSettings(id = auth.getClientId()) {
   settingsForm.elements.user.value = auth.getUser();
   settingsForm.elements.password.value = '';
   settingsForm.elements.password.placeholder = auth.getKey() ? '入力済み' : '';
-  renderMembers();
+  $('changeBox').hidden = !(auth.getUser() && auth.getKey() && auth.getToken());
   $('users').replaceChildren(...store.getUsers().map((value) => Object.assign(el('option'), { value })));
   $('shareBox').hidden = !auth.isConfigured();
   $('settingsMsg').textContent = '';
   if (!settings.open) settings.showModal();
 }
 
-/** 自分のパスワードの変更と、管理者による他の人の初期化 */
-function renderMembers() {
-  const me = auth.getUser();
-  const admin = store.getAdmin();
-  const ready = Boolean(me && auth.getKey() && auth.getToken() && admin);
-  $('members').hidden = !ready;
-  if (!ready) return;
-  $('memberHint').textContent = me === admin
-    ? 'あなたは管理者です。パスワードを忘れた人の代わりに、新しいパスワードを付けられます。データは残ります。'
-    : `パスワードを忘れた時は、管理者の「${admin}」さんが初期化できます。`;
-  const names = me === admin ? [me, ...store.getUsers().filter((u) => u !== me)] : [me];
-  $('memberList').replaceChildren(...names.map((user) => {
-    const b = el('button', 'btn small', user === me ? '変更' : '初期化');
-    b.type = 'button';
-    b.setAttribute('aria-label', `${user}のパスワードを${b.textContent}`);
-    b.addEventListener('click', () => openReset(user));
-    return el('li', '', el('span', '', user + (user === admin ? '（管理者）' : '')), b);
-  }));
-}
-
 const resetForm = $('resetForm');
-let resetUser = '';
-
-function openReset(user) {
-  resetUser = user;
+$('changePassword').addEventListener('click', () => {
   resetForm.reset();
   $('resetMsg').textContent = '';
-  $('resetText').textContent = `「${user}」の新しいパスワードを決めます。${user === auth.getUser() ? '' : '決めたパスワードを本人に伝えてください。'}`;
+  $('resetText').textContent = `「${auth.getUser()}」の新しいパスワードを決めます。`;
   $('reset').showModal();
-}
+});
 
 $('resetCancel').addEventListener('click', () => $('reset').close());
 resetForm.addEventListener('submit', async (e) => {
@@ -603,10 +580,10 @@ resetForm.addEventListener('submit', async (e) => {
   const ok = resetForm.querySelector('[type=submit]');
   ok.disabled = true;
   try {
-    await store.changePassword(resetUser, first.value);
+    await store.changePassword(first.value);
     resetForm.reset();
     $('reset').close();
-    $('settingsMsg').textContent = `「${resetUser}」のパスワードを変えました。`;
+    $('settingsMsg').textContent = 'パスワードを変えました。';
   } catch (err) {
     $('resetMsg').textContent = err.message;
   } finally {

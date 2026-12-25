@@ -109,7 +109,7 @@ public partial class MainWindow : Window
         store.ConfirmPassword = user =>
         {
             var w = new PasswordWindow($"「{user}」に新しくパスワードを付けます。確認のため、もう一度入力してください。\n\n"
-                + "最初にパスワードを付けた人が管理者です。管理者のパスワードは、忘れると誰にも戻せないので、必ず控えておいてください。") { Owner = Front() };
+                + "忘れた時は、「のこり帳 パスワード初期化」アプリで付け直せます。") { Owner = Front() };
             return Task.FromResult(w.ShowDialog() == true ? w.Password : null);
         };
         undoTimer.Tick += (_, _) => HideUndo();

@@ -1,0 +1,31 @@
+<Window x:Class="Nokori.Reset.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="のこり帳 パスワード初期化" Width="560" SizeToContent="Height" ResizeMode="CanMinimize"
+        Style="{StaticResource Window}" WindowStartupLocation="CenterScreen">
+  <StackPanel Margin="24,16,24,24">
+    <TextBlock x:Name="TitleText" Style="{StaticResource H2}" TextTrimming="CharacterEllipsis"/>
+    <TextBlock x:Name="GuideText" Style="{StaticResource Sub}" Margin="0,8,0,0"/>
+
+    <StackPanel x:Name="LoginPanel">
+      <Label Target="{Binding ElementName=IdBox}" Content="デスクトップ クライアントID" Padding="0,14,0,4"/>
+      <TextBox x:Name="IdBox"/>
+      <Label Target="{Binding ElementName=SecretBox}" Content="クライアント シークレット" Padding="0,14,0,4"/>
+      <PasswordBox x:Name="SecretBox"/>
+    </StackPanel>
+
+    <ScrollViewer x:Name="MemberPanel" MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0"><StackPanel x:Name="MemberList"/></ScrollViewer>
+
+    <StackPanel x:Name="PasswordPanel">
+      <Label Target="{Binding ElementName=FirstBox}" Content="新しいパスワード（8文字以上）" Padding="0,14,0,4"/>
+      <PasswordBox x:Name="FirstBox"/>
+      <Label Target="{Binding ElementName=SecondBox}" Content="新しいパスワード（確認）" Padding="0,14,0,4"/>
+      <PasswordBox x:Name="SecondBox"/>
+    </StackPanel>
+
+    <TextBlock x:Name="MessageText" Margin="0,14,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+    <DockPanel Margin="0,16,0,0" LastChildFill="False">
+      <Button x:Name="LogoutButton" Content="ログアウト" Style="{StaticResource Plain}" Click="Logout_Click"/>
+      <Button x:Name="OkButton" DockPanel.Dock="Right" IsDefault="True" Style="{StaticResource Accent}" Margin="8,0,0,0" Click="Ok_Click"/>
+      <Button x:Name="BackButton" Content="戻る" IsCancel="True" DockPanel.Dock="Right" Style="{StaticResource Plain}" Click="Back_Click"/>
+    </DockPanel>
+  </StackPanel>
+</Window>

@@ -30,7 +30,7 @@ let held = false; // 「更新しない」を選んだ
 let status = { kind: 'idle' };
 let notify = () => {};
 let confirmUpdate = async () => true;
-let admin = null; // 管理者の情報（クラウドの控え）
+let admin = null; // 初期化用の鍵（クラウドの控え）
 let password = null; // 設定画面で入力され、まだ確かめていないパスワード
 let confirmed = false; // 新しいパスワードを、もう一度入力して確かめた
 let confirmPassword = async () => null;
@@ -168,7 +168,7 @@ async function open(raws, user) {
   return { datas, head, key };
 }
 
-/** 管理者の情報。変わらないので、一度読んだら使い回す */
+/** 初期化用の鍵。変わらないので、一度読んだら使い回す */
 async function loadAdmin(token, id) {
   if (id !== admin?.fileId) admin = id ? { ...await drive.download(token, id), fileId: id } : null;
 }
@@ -246,8 +246,8 @@ async function syncOnce(token) {
 
   // 暗号化していないファイルは、上書きすると前の版に中身が残るので、新しく作ってから消す
   const keep = user ? locked : 0;
-  // 管理者が初期化できるように、データの鍵を管理者用にも包んでおく
-  const wrap = Boolean(user && admin) && admin.user !== user && head.admin?.id !== admin.id;
+  // 初期化アプリで付け直せるように、データの鍵を初期化用の鍵でも包んでおく
+  const wrap = Boolean(user && admin) && head.admin?.id !== admin.id;
   const body = async () => (user ? vault.encrypt(wrap ? { ...head, admin: await vault.wrapForAdmin(admin, key) } : head, key, merged) : merged);
   if (!files[keep]) {
     await drive.create(token, user, await body());
@@ -256,10 +256,14 @@ async function syncOnce(token) {
   // 2台で同時に初回保存すると2つできるため、統合し終えた余分も片付ける
   for (const f of files) if (f !== files[keep]) await drive.remove(token, f.id);
 
-  // 最初にパスワードを付けた人が管理者になる。管理者のデータが作り直された時は、管理者の鍵も作り直す
-  if (user && (!admin || (admin.user === user && keep < 0))) {
-    await drive.createAdmin(token, await vault.newAdmin(user, key));
-    if (admin) await drive.remove(token, admin.fileId);
+  // 初期化用の鍵がなければ作る。以前の版の管理者の鍵は、その人の端末で今の形に直す（データが作り直されていて直せなければ、作り直す）
+  if (user && (!admin || admin.user === user)) {
+    const next = admin && await vault.adoptAdmin(admin, key);
+    if (next) await drive.update(token, admin.fileId, next);
+    else {
+      await drive.createAdmin(token, await vault.newAdmin());
+      if (admin) await drive.remove(token, admin.fileId);
+    }
     admin = null; // 次の同期で読む
     again = true;
   }
@@ -305,10 +309,8 @@ export async function sync() {
   }
 }
 
-export const getAdmin = () => admin?.user ?? '';
-
-/** パスワードを付け直す。自分のものか、管理者なら他の人のものも。今使っている端末は、そのまま使える */
-export async function changePassword(user, newPassword) {
+/** 自分のパスワードを変える。今使っている端末は、そのまま使える */
+export async function changePassword(newPassword) {
   if (running) throw new Error('同期中です。少し待ってから、もう一度お試しください。');
   const token = auth.getToken();
   if (!token) throw new Error('Googleに再接続してから、もう一度お試しください。');
@@ -316,16 +318,13 @@ export async function changePassword(user, newPassword) {
   setStatus('syncing');
   try {
     const { files } = await drive.listFiles(token);
-    let count = 0;
-    for (const f of files.filter((x) => x.user === user)) {
+    const key = auth.getKey();
+    for (const f of files.filter((x) => x.user === auth.getUser())) {
       const raw = await drive.download(token, f.id);
       if (!vault.isEncrypted(raw)) continue;
-      const key = user === auth.getUser() ? auth.getKey() : await vault.unwrapAsAdmin(admin, auth.getKey(), raw);
-      if (!key) throw new Error(`「${user}」は、パスワードを付けてからまだ同期していないため、初期化できません。`);
+      if (!await vault.decrypt(raw, key)) throw new Error('先に、今のパスワードを入力して同期してください。');
       await drive.update(token, f.id, { ...raw, ...await vault.lock(key, newPassword) });
-      count += 1;
     }
-    if (!count) throw new Error(`「${user}」には、まだパスワードがありません。`);
   } catch (e) {
     if (e.status || e instanceof TypeError) throw new Error('保存できませんでした。しばらくしてから、もう一度お試しください。');
     throw e;

@@ -173,5 +173,3 @@ form .inline input { width: 20px; padding: 0; }
   .stage select[name^="where"] { grid-column: 1 / 3; }
 }
 
-.members { list-style: none; margin: 0; padding: 0; }
-.members li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; overflow-wrap: anywhere; }
