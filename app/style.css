@@ -160,15 +160,24 @@ select { font: inherit; color: var(--ink); background: var(--surface); border: 1
 #stageBox summary { padding: 4px 0; }
 form .inline input { width: 20px; padding: 0; }
 @media (max-width: 759px) {
-  .cols { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 0; }
-  .cols button, .cols button:nth-child(-n+2) { padding: 8px 0; }
-  #schedule .check { flex-basis: 34px; }
-  .star { flex-basis: 34px; }
-  #upcoming .row { flex-wrap: wrap; padding-left: 4px; }
-  #upcoming .body { flex-basis: 100%; }
-  .nums { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-  .num { text-align: left; }
-  .numName { position: static; width: auto; height: auto; clip-path: none; display: block; font-size: 12px; }
+  .cols { grid-template-columns: auto minmax(0, 1fr) repeat(3, 46px); column-gap: 2px; padding: 0 4px 0 36px; align-items: end; }
+  .cols button { padding: 6px 0; font-size: 12px; line-height: 1.25; }
+  .cols button:nth-child(-n+2) { padding-right: 6px; }
+  .cols button[data-sort="business"] { white-space: normal; }
+  #schedule .check, .star { flex-basis: 34px; }
+  #upcoming .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 2px; align-items: baseline; align-content: center; padding: 7px 4px 7px 2px; }
+  #upcoming .body { display: contents; }
+  #upcoming .title { grid-column: 1; overflow-wrap: anywhere; }
+  #upcoming .nums { grid-area: 1 / 2; }
+  #upcoming :is(.date, .note) { grid-column: 1 / -1; min-width: 0; }
+  #upcoming .title, #upcoming .date { line-height: 1.4; }
+  #upcoming .date, #upcoming .note { font-size: 13px; }
+  #upcoming .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #upcoming .tag { margin-left: 6px; font-size: 12px; }
+  /* 単位と見出しは上の列名でわかるので、数字だけにする */
+  .nums { grid-template-columns: repeat(3, 46px); column-gap: 2px; }
+  .num { font-size: 0; }
+  .num b { font-size: 16px; margin: 0; }
   .stage { grid-template-columns: 5.2em 1fr 1fr; }
   .stage select[name^="where"] { grid-column: 1 / 3; }
 }
