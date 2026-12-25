@@ -1,0 +1,11 @@
+<Window x:Class="Nokori.UpdateWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="他の端末の更新" Width="440" SizeToContent="Height" ResizeMode="NoResize"
+        Style="{StaticResource Window}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <StackPanel Margin="24,16,24,24">
+    <TextBlock x:Name="MessageText" TextWrapping="Wrap"/>
+    <DockPanel Margin="0,20,0,0" LastChildFill="False">
+      <Button DockPanel.Dock="Right" Content="更新" IsDefault="True" Style="{StaticResource Accent}" Margin="8,0,0,0" Click="Yes_Click"/>
+      <Button DockPanel.Dock="Right" Content="更新しない" IsCancel="True" Style="{StaticResource Plain}"/>
+    </DockPanel>
+  </StackPanel>
+</Window>

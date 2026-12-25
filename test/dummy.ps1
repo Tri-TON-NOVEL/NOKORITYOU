@@ -1,5 +1,6 @@
 # Fake Google (login + Drive appDataFolder) used by serve.ps1 -Dummy. In memory only, nothing leaves this PC.
 $script:files = [ordered]@{}
+$script:names = @{}
 $script:tokens = @{}
 $script:codes = @{}
 $script:refresh = @{}
@@ -82,6 +83,7 @@ window.google = { accounts: { oauth2: { initTokenClient: (c) => ({ async request
     }
     '/__dummy/expire' { $script:tokens = @{}; Send-Text $ctx '{}'; return }
     '/__dummy/deny' { $script:denyLogin = $q['on'] -eq '1'; Send-Text $ctx '{}'; return }
+    '/__dummy/names' { Send-Text $ctx (@($script:files.Keys | ForEach-Object { $script:names[$_] }) -join "`n"); return }
     '/__dummy/dump' { Send-Text $ctx ('[' + (@($script:files.Values) -join ',') + ']'); return }
   }
   $token = "$($r.Headers['Authorization'])" -replace '^Bearer ', ''
@@ -90,19 +92,22 @@ window.google = { accounts: { oauth2: { initTokenClient: (c) => ({ async request
 
   if ($path -eq '/__dummy/drive/v3/about') { Send-Text $ctx '{"user":{"emailAddress":"dummy@example.com"}}'; return }
   if ($path -eq '/__dummy/drive/v3/files') {
-    $ids = @($script:files.Keys | ForEach-Object { "{`"id`":`"$_`"}" }) -join ','
+    $ids = @($script:files.Keys | ForEach-Object { "{`"id`":`"$_`",`"name`":$(ConvertTo-Json $script:names[$_])}" }) -join ','
     Send-Text $ctx "{`"files`":[$ids]}"; return
   }
   if ($path -eq '/__dummy/upload/drive/v3/files' -and $method -eq 'POST') {
     $sep = "`r`n`r`n"
     $json = ($body -split $sep)[2]
     $json = $json.Substring(0, $json.LastIndexOf("`r`n--"))
+    $meta = ($body -split $sep)[1]
+    $script:names["f$($script:nextId)"] = (ConvertFrom-Json $meta.Substring(0, $meta.IndexOf("`r`n--"))).name
     $script:files["f$($script:nextId)"] = $json
     $script:nextId++
     Send-Text $ctx '{}'; return
   }
   $id = $path.Substring($path.LastIndexOf('/') + 1)
   if (-not $script:files.Contains($id)) { Send-Text $ctx '{"error":"not found"}' 404; return }
+  if ($method -eq 'PATCH' -and $path.StartsWith('/__dummy/drive/')) { $script:names[$id] = (ConvertFrom-Json $body).name; Send-Text $ctx '{}'; return }
   if ($method -eq 'PATCH') { $script:files[$id] = $body; Send-Text $ctx '{}'; return }
   if ($method -eq 'DELETE') { $script:files.Remove($id); $ctx.Response.StatusCode = 204; return }
   Send-Text $ctx $script:files[$id]

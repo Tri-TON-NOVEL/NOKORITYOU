@@ -42,7 +42,7 @@ public sealed class Auth(HttpClient http, Endpoints ep, LocalFiles files, Action
 
     public void Forget()
     {
-        Account.AccessToken = Account.Email = "";
+        Account.AccessToken = Account.Email = Account.User = "";
         Save();
     }
 

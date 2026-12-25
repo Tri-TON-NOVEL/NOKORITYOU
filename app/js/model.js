@@ -177,3 +177,12 @@ export function timeLeft(item, now) {
   const [h, m] = [Math.floor(min / 60), min % 60];
   return `あと${h ? `${h}時間` : ''}${m || !h ? `${m}分` : ''}`;
 }
+
+/** ユーザー名を整える。クラウドのファイル名に入れるので、使えない文字は断る */
+export function parseUser(input) {
+  const user = String(input).normalize('NFC').trim();
+  if (!user) return { error: 'ユーザー名を入力してください。' };
+  if (user.length > 30) return { error: 'ユーザー名は30文字までにしてください。' };
+  if (/[\p{Cc}/\\|]/u.test(user)) return { error: 'ユーザー名に「/」「\\」「|」は使えません。' };
+  return { user };
+}

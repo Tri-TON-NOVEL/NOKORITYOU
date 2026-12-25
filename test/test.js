@@ -1,6 +1,6 @@
 // serve.ps1 を起動して http://localhost:5178/__test/ を開くと実行される
 import { parseClientId } from '/js/clientid.js';
-import { activeStage, isValidDate, merge, movePin, parseData, put, timeLeft, togglePin, view, emptyData } from '/js/model.js';
+import { activeStage, isValidDate, merge, movePin, parseData, parseUser, put, timeLeft, togglePin, view, emptyData } from '/js/model.js';
 import { calendar, holidaysOf, parseHolidayCsv, toNum, toStr } from '/js/workdays.js';
 const out = [];
 const eq = (name, a, b) => out.push(`${JSON.stringify(a) === JSON.stringify(b) ? 'OK' : `NG 実際:${JSON.stringify(a)} 期待:${JSON.stringify(b)}`} ${name}`);
@@ -95,4 +95,5 @@ eq('暫定の年', [[], [{ ...got[0], id: 'holidays:2028', days: ['2028-01-01'] 
 const settings = [prefs({ pace: 2.5, include: true, sort: 'office', desc: true }), off('2026-12-29', 'paid'), { id: 'holidays:2027', type: 'holidays', updatedAt: 1, days: ['2027-01-01'] }];
 eq('設定は一覧に出ない', view({ version: 1, items: settings }, now, at).schedules.length, 0);
 eq('設定の保存形式', JSON.stringify(parseData({ version: 1, items: settings }).items), '[{"id":"prefs","type":"prefs","updatedAt":1,"pace":2.5,"include":true,"sort":"office","desc":true},{"id":"dayoff:2026-12-29","type":"dayoff","updatedAt":1,"day":"2026-12-29","kind":"paid"},{"id":"holidays:2027","type":"holidays","updatedAt":1,"days":["2027-01-01"]}]');
+eq('ユーザー名', [parseUser(' 太郎 ').user, parseUser('').user, parseUser('a/b').user, parseUser('あ'.repeat(31)).user], ['太郎', undefined, undefined, undefined]);
 document.getElementById('out').textContent = out.join('\n');

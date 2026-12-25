@@ -127,6 +127,7 @@
       <Button x:Name="SettingsButton" DockPanel.Dock="Right" Content="設定" Style="{StaticResource Plain}" Margin="8,0,0,0" Click="Settings_Click"/>
       <Button x:Name="SyncButton" DockPanel.Dock="Right" Style="{StaticResource Plain}" Margin="12,0,0,0" Click="Sync_Click"/>
       <TextBlock x:Name="StatusText" DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center" MaxWidth="360" AutomationProperties.LiveSetting="Polite"/>
+      <TextBlock x:Name="UserText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,14,0" MaxWidth="240" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
 
     <Grid Grid.Row="1">

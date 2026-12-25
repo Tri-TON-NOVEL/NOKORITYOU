@@ -103,6 +103,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         PaceBox.ItemsSource = new[] { 0, 0.5, 1, 2, 3, 4, 5 };
         store.Changed += Render;
+        store.ConfirmUpdate = count =>
+        {
+            // 予定の編集中などに見つかった時は、その画面の手前に出す
+            var front = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
+            return Task.FromResult(new UpdateWindow(count) { Owner = front }.ShowDialog() == true);
+        };
         undoTimer.Tick += (_, _) => HideUndo();
         dayTimer.Tick += (_, _) => Tick();
         dayTimer.Start();
@@ -280,6 +286,9 @@ public partial class MainWindow : Window
         {
             SyncState.Unconfigured => "このPCだけに保存しています。「設定」からGoogleと連携できます",
             SyncState.LoginRequired => known ? "Googleへの再接続が必要です" : "このPCだけに保存しています",
+            SyncState.UserRequired => "ユーザー名を設定してください",
+            SyncState.Asking => "他の端末で更新があります",
+            SyncState.Held => "他の端末の更新を、まだ反映していません",
             SyncState.Syncing => "同期中…",
             SyncState.Saved => $"クラウドに保存済み {store.SavedAt:HH:mm}",
             SyncState.Offline => store.IsDirty ? "オフライン。接続できたら保存します" : "オフライン",
@@ -287,11 +296,19 @@ public partial class MainWindow : Window
             _ => "",
         };
         SyncButton.Visibility = Show(login is not null || store.State is not (SyncState.Unconfigured or SyncState.Idle));
-        SyncButton.IsEnabled = login is not null || store.State != SyncState.Syncing;
-        SyncButton.Content = login is not null ? "やめる" : store.State == SyncState.LoginRequired ? (known ? "再接続" : "Googleでログイン") : "今すぐ同期";
+        var idle = store.State is not (SyncState.Syncing or SyncState.Asking);
+        UserText.Text = store.Auth.Account.User is { Length: > 0 } user ? $"{user} さん" : "";
+        SyncButton.IsEnabled = login is not null || idle;
+        SyncButton.Content = login is not null ? "やめる" : store.State switch
+        {
+            SyncState.LoginRequired => known ? "再接続" : "Googleでログイン",
+            SyncState.UserRequired => "設定する",
+            SyncState.Held => "更新",
+            _ => "今すぐ同期",
+        };
         SettingsButton.IsEnabled = login is null;
         LogoutButton.Visibility = Show(known);
-        LogoutButton.IsEnabled = login is null && store.State != SyncState.Syncing;
+        LogoutButton.IsEnabled = login is null && idle;
         LogoutButton.ToolTip = store.Auth.Account.Email;
     }
 
@@ -420,12 +437,16 @@ public partial class MainWindow : Window
     {
         if (login is not null) { canceled = true; login.Cancel(); }
         else if (store.State == SyncState.LoginRequired) _ = LoginAsync();
+        else if (store.State == SyncState.UserRequired) Settings_Click(s, e);
+        else if (store.State == SyncState.Held) _ = store.AdoptAsync();
         else SyncNow();
     }
 
     void Settings_Click(object s, RoutedEventArgs e)
     {
-        if (new SettingsWindow(store.Auth) { Owner = this }.ShowDialog() == true) _ = LoginAsync();
+        if (new SettingsWindow(store) { Owner = this }.ShowDialog() != true) return;
+        if (store.Auth.HasLogin) SyncNow();
+        else _ = LoginAsync();
     }
 
 
@@ -449,7 +470,7 @@ public partial class MainWindow : Window
 
     void Logout_Click(object s, RoutedEventArgs e)
     {
-        var msg = store.IsDirty
+        var msg = store.HasUnsaved
             ? "クラウドに未保存の変更があります。ログアウトすると、その変更は失われます。ログアウトしますか？"
             : "ログアウトして、このPC内の控えを消します。クラウドのデータは残ります。";
         if (MessageBox.Show(this, msg, "のこり帳", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;

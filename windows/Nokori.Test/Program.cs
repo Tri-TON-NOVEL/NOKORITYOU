@@ -169,10 +169,81 @@ try
     Eq("期限切れなら再接続を求め、変更は残す", (c.State, c.IsDirty, opened - before), (SyncState.LoginRequired, true, 0));
     await Login(c);
     Eq("再接続で保存", (c.State, c.IsDirty, (await Dump()).Contains("切れた後")), (SyncState.Saved, false, true));
+    await UserTests();
     c.Logout();
     Eq("ログアウト", (c.Items.Count, c.State), (0, SyncState.LoginRequired));
     Eq("ログイン情報は平文で残らない", Directory.GetFiles(root, "account.bin", SearchOption.AllDirectories).Any(f => File.ReadAllText(f) is var x && (x.Contains(Id) || x.Contains("dummy-secret"))), false);
 }
 finally { Directory.Delete(root, true); }
+
+async Task<string> Names() => await http.GetStringAsync("http://localhost:5179/__dummy/names");
+string Titles(Store x) => string.Join(",", x.Items.Where(i => !i.Deleted).Select(i => i.Title).Order(StringComparer.Ordinal));
+Item Memo(string id, string title) => new() { Id = id, IsMemo = true, Title = title, CreatedAt = 1 };
+async Task UserTests()
+{
+    await Ctl("reset");
+    var (a, b) = (Open("u1"), Open("u2"));
+    await Login(a);
+    a.Put(Memo("a", "前から"));
+    await a.SyncAsync();
+    await Login(b);
+    Eq("登録前は名前なしのファイル", await Names(), "nokori-data.json");
+    a.SetUser("太郎");
+    Eq("登録した直後も前の内容が見える", Titles(a), "前から");
+    await a.SyncAsync();
+    Eq("最初に登録した人が前のデータを引き継ぐ", (await Names(), Titles(a), a.State), ("nokori-data-太郎.json", "前から", SyncState.Saved));
+    await b.SyncAsync();
+    Eq("他の端末には名前を求める", (b.State, string.Join(",", b.Users)), (SyncState.UserRequired, "太郎"));
+    b.SetUser("花子");
+    await b.SyncAsync();
+    Eq("別の人には見えない", (Titles(b), b.State), ("", SyncState.Saved));
+    b.Put(Memo("h", "花子の用事"));
+    await b.SyncAsync();
+    await a.SyncAsync();
+    Eq("人ごとに別のファイル", (Titles(a), Titles(b), (await Names()).Split('\n').Length), ("前から", "花子の用事", 2));
+    b.SetUser("太郎");
+    await b.SyncAsync();
+    Eq("同じ名前なら同じ内容", Titles(b), "前から");
+
+    // 起動時の確認
+    int asked = 0;
+    Store Restart(bool answer)
+    {
+        var x = Open("u2");
+        x.ConfirmUpdate = n => { asked = n; return Task.FromResult(answer); };
+        return x;
+    }
+    b = Restart(false);
+    await b.SyncAsync();
+    Eq("更新がなければ尋ねない", (asked, b.State), (0, SyncState.Saved));
+    a.Put(Memo("n", "追加"), a.Items.Single(i => i.Id == "a") with { Title = "変更" });
+    await a.SyncAsync();
+    b = Restart(false);
+    await b.SyncAsync();
+    Eq("更新しない", (asked, Titles(b), b.State), (2, "前から", SyncState.Held));
+    b.Put(Memo("k", "手元"));
+    await b.SyncAsync();
+    Eq("更新しない間も手元の変更は保存する", (Titles(b), b.IsDirty, b.State), ("前から,手元", false, SyncState.Held));
+    await a.SyncAsync();
+    Eq("クラウドの更新は消えない", Titles(a), "変更,手元,追加");
+    await b.AdoptAsync();
+    Eq("後から更新", (Titles(b), b.State), ("変更,手元,追加", SyncState.Saved));
+    a.Put(Memo("z", "また追加"));
+    await a.SyncAsync();
+    asked = 0;
+    b = Restart(true);
+    await b.SyncAsync();
+    Eq("更新する", (asked, Titles(b).Contains("また追加"), b.State), (1, true, SyncState.Saved));
+    var switching = b.SyncAsync();
+    b.SetUser("花子");
+    await b.SyncAsync();
+    await switching;
+    Eq("同期中に切り替えても混ざらない", (Titles(b), Titles(a).Contains("花子")), ("花子の用事", false));
+    await a.SyncAsync();
+    Eq("切り替え後も太郎のデータは無事", Titles(a), "また追加,変更,手元,追加");
+    b.Logout();
+    Eq("ログアウトで、切り替えた全員の控えを消す", (Directory.GetFiles(Path.Combine(root, "u2"), "data-*").Length, b.Auth.Account.User), (0, ""));
+    Eq("使えない名前", Throws(() => ClientFile.ParseUser("a/b")), "InvalidDataException");
+}
 Console.WriteLine(fail == 0 ? "すべて成功" : $"{fail}件失敗");
 return fail;

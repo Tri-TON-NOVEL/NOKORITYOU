@@ -1,4 +1,4 @@
-import { movePin, timeLeft, togglePin, view } from './model.js';
+import { movePin, parseUser, timeLeft, togglePin, view } from './model.js';
 import { PREFS, calendar, dayoffId, parseHolidayCsv, toNum, toStr, weekdayOf } from './workdays.js';
 import { parseClientId } from './clientid.js';
 import * as auth from './auth.js';
@@ -234,6 +234,9 @@ const STATUS = {
   saved: (s) => `クラウドに保存済み ${new Date(s.at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}`,
   offline: () => (store.isDirty() ? 'オフライン。接続できたら保存します' : 'オフライン'),
   error: (s) => `同期できませんでした。${s.detail}`,
+  ask: () => '他の端末で更新があります',
+  held: () => '他の端末の更新を、まだ反映していません',
+  user: () => 'ユーザー名を設定してください',
   login: () => (auth.getEmail() ? 'Googleへの再接続が必要です' : 'この端末だけに保存しています'),
   unconfigured: () => 'この端末だけに保存しています',
 };
@@ -284,10 +287,11 @@ function render() {
   const s = store.getStatus();
   $('status').textContent = STATUS[s.kind](s);
   $('syncBtn').hidden = s.kind === 'unconfigured' || s.kind === 'idle';
-  $('syncBtn').disabled = s.kind === 'syncing';
-  $('syncBtn').textContent = s.kind === 'login' ? (auth.getEmail() ? '再接続' : 'Googleでログイン') : '今すぐ同期';
+  $('user').textContent = auth.getUser() && `${auth.getUser()} さん`;
+  $('syncBtn').disabled = s.kind === 'syncing' || s.kind === 'ask';
+  $('syncBtn').textContent = { login: auth.getEmail() ? '再接続' : 'Googleでログイン', held: '更新', user: '設定する' }[s.kind] ?? '今すぐ同期';
   $('logout').hidden = !auth.getEmail();
-  $('logout').disabled = s.kind === 'syncing';
+  $('logout').disabled = $('syncBtn').disabled;
   $('logout').title = auth.getEmail() ?? '';
 }
 
@@ -529,11 +533,10 @@ async function login() {
 
 $('syncBtn').addEventListener('click', () => {
   notice('');
-  if (store.getStatus().kind === 'login') login();
-  else store.sync();
+  ({ login, held: store.adopt, user: () => openSettings() }[store.getStatus().kind] ?? store.sync)();
 });
 $('logout').addEventListener('click', () => {
-  const msg = store.isDirty()
+  const msg = store.hasUnsaved()
     ? 'クラウドに未保存の変更があります。ログアウトすると、その変更は失われます。ログアウトしますか？'
     : 'ログアウトして、この端末内の控えを消します。クラウドのデータは残ります。';
   if (confirm(msg)) store.logout();
@@ -545,6 +548,8 @@ const settingsForm = $('settingsForm');
 function openSettings(id = auth.getClientId()) {
   auth.prepare().catch(() => {});
   settingsForm.elements.clientId.value = id;
+  settingsForm.elements.user.value = auth.getUser();
+  $('users').replaceChildren(...store.getUsers().map((value) => Object.assign(el('option'), { value })));
   $('shareBox').hidden = !auth.isConfigured();
   $('settingsMsg').textContent = '';
   if (!settings.open) settings.showModal();
@@ -565,13 +570,21 @@ $('copyShare').addEventListener('click', () => copy(`${new URL('./', location.hr
 settingsForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const { id, error } = parseClientId(settingsForm.elements.clientId.value);
-  if (error) {
-    $('settingsMsg').textContent = error;
-    settingsForm.elements.clientId.focus();
+  const name = parseUser(settingsForm.elements.user.value);
+  if (error || name.error) {
+    $('settingsMsg').textContent = error || name.error;
+    settingsForm.elements[error ? 'clientId' : 'user'].focus();
     return;
   }
   auth.setClientId(id);
-  login();
+  store.setUser(name.user);
+  if (!auth.getToken()) {
+    login();
+    return;
+  }
+  settings.close();
+  notice('');
+  store.sync();
 });
 
 // 「他の端末用のリンク」で開いた時は、IDを入れた状態で設定画面を出す（保存は本人が押してから）
@@ -582,6 +595,43 @@ function openFromLink() {
   if (id) openSettings(id);
 }
 addEventListener('hashchange', openFromLink);
+
+/** 起動時に他の端末の更新が見つかったら、取り込むか尋ねる */
+function askUpdate(count) {
+  const d = $('update');
+  $('updateText').textContent = `他の端末で${count}件の更新があります。この端末に反映しますか？`;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise((resolve) => {
+    d.addEventListener('close', () => resolve(d.returnValue === 'yes'), { once: true });
+  });
+}
+
+// ---- アプリの更新。新しい版が公開されていたら読み直す ----
+let newVersion = false;
+
+function reloadIfReady() {
+  // 入力や保存の途中では読み直さない
+  if (!newVersion || drag || selection || store.isSyncing() || document.querySelector('dialog[open]')) return;
+  newVersion = false;
+  sessionStorage.setItem('nokori.updated', '1');
+  location.reload();
+}
+
+async function watchVersion() {
+  if (!('serviceWorker' in navigator)) return;
+  const sw = navigator.serviceWorker;
+  const installed = Boolean(sw.controller); // 初めて開いた時は、更新ではない
+  sw.addEventListener('controllerchange', () => {
+    if (!installed) return;
+    newVersion = true;
+    reloadIfReady();
+  });
+  const reg = await sw.register('sw.js', { updateViaCache: 'none' });
+  const check = () => reg.update().catch(() => {}); // オフラインなら次の機会に確かめる
+  check();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+}
 
 // 起動時・画面に戻った時に読み込み、離れる時に未保存があれば保存する
 document.addEventListener('visibilitychange', () => {
@@ -597,13 +647,14 @@ addEventListener('beforeunload', (e) => {
 // 開いたままでも、残り時間・期限経過・期日前の色を今の時刻に合わせる
 let shown = nowText();
 setInterval(() => {
+  reloadIfReady();
   if (nowText() === shown) return;
   shown = nowText();
   render();
 }, 10000);
 
 showTab(localStorage.getItem('nokori.tab') === 'memo' ? 'memo' : 'schedule');
-store.init(render);
+store.init(render, askUpdate);
 if (auth.isConfigured()) auth.prepare().catch(() => {}); // 失敗は押した時に知らせる
 else notice('Googleとの連携が未設定です。「設定」から連携すると、クラウドに保存して他の端末でも使えます。');
 render();
@@ -611,4 +662,8 @@ store.sync();
 
 openFromLink();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if (sessionStorage.getItem('nokori.updated')) {
+  sessionStorage.removeItem('nokori.updated');
+  if (auth.isConfigured()) notice('アプリを新しい版に更新しました。');
+}
+watchVersion().catch(console.error);

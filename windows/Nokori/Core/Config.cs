@@ -23,6 +23,7 @@ public sealed class Credentials
     public string ClientId { get; set; } = "";
     public string ClientSecret { get; set; } = "";
     public string Email { get; set; } = "";
+    public string User { get; set; } = ""; // クラウドの保存データにつける名前
     // 約1時間有効
     public string AccessToken { get; set; } = "";
     public DateTime ExpiresAt { get; set; }
@@ -50,6 +51,16 @@ public static partial class ClientFile
         var s = Clean(input);
         if (s == "") throw new InvalidDataException("クライアント シークレットを入力してください。");
         if (IsClientId(s)) throw new InvalidDataException("これはクライアントIDです。「クライアント シークレット」のほうを貼り付けてください。");
+        return s;
+    }
+
+    /// <summary>ユーザー名を整える。クラウドのファイル名に入れるので、使えない文字は断る（Web 版の parseUser と同じ）</summary>
+    public static string ParseUser(string input)
+    {
+        var s = input.Normalize().Trim();
+        if (s == "") throw new InvalidDataException("ユーザー名を入力してください。");
+        if (s.Length > 30) throw new InvalidDataException("ユーザー名は30文字までにしてください。");
+        if (s.Any(c => char.IsControl(c) || c is '/' or '\\' or '|')) throw new InvalidDataException("ユーザー名に「/」「\\」「|」は使えません。");
         return s;
     }
 
@@ -86,6 +97,8 @@ public sealed class LocalFiles
     string DataPath(string owner) =>
         Path.Combine(dir, $"data-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(owner)))[..16]}.json");
 
+    public bool HasData(string owner) => File.Exists(DataPath(owner));
+
     public List<Item> LoadData(string owner)
     {
         var path = DataPath(owner);
@@ -108,5 +121,11 @@ public sealed class LocalFiles
         else File.Delete(DataPath(owner) + ".dirty");
     }
 
+    /// <summary>このPCで使った全員のうち、未保存の変更が残っている人がいるか</summary>
+    public bool HasUnsaved => Directory.EnumerateFiles(dir, "data-*.json.dirty").Any();
+    public void DeleteAllData()
+    {
+        foreach (var f in Directory.GetFiles(dir, "data-*.json").Concat(Directory.GetFiles(dir, "data-*.json.dirty"))) File.Delete(f);
+    }
     public void DeleteData(string owner) { File.Delete(DataPath(owner)); SetDirty(owner, false); }
 }

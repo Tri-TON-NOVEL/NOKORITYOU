@@ -18,6 +18,7 @@
   <h1>のこり帳</h1>
   <p class="today" id="today"></p>
   <div class="sync">
+    <span id="user"></span>
     <span id="status" role="status"></span>
     <button type="button" class="btn small" id="syncBtn"></button>
     <button type="button" class="link" id="logout" hidden>ログアウト</button>
@@ -132,7 +133,10 @@
 
 <dialog id="settings" aria-labelledby="settingsTitle">
   <form id="settingsForm" method="dialog">
-    <h2 id="settingsTitle">Googleとの連携</h2>
+    <h2 id="settingsTitle">設定</h2>
+    <label>ユーザー名<input name="user" maxlength="30" autocomplete="off" list="users"></label>
+    <datalist id="users"></datalist>
+    <p class="hint">クラウドにこの名前で保存します。他の端末でも同じ名前にすると、同じ内容が見られます。</p>
     <label>クライアントID<input name="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx.apps.googleusercontent.com"></label>
     <p class="hint">英語学習アプリと同じIDを使えます。</p>
     <div id="shareBox" class="hint" hidden>他の端末では、このリンクを開くとIDの入力を省けます。<button type="button" class="btn small" id="copyShare">他の端末用のリンクをコピー</button></div>
@@ -142,6 +146,13 @@
       <button type="button" class="btn" id="settingsCancel">閉じる</button>
       <button type="submit" class="btn primary">保存してログイン</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="update" aria-labelledby="updateText">
+  <form method="dialog">
+    <p id="updateText"></p>
+    <div class="actions"><span class="gap"></span><button class="btn" value="no">更新しない</button><button class="btn primary" value="yes">更新</button></div>
   </form>
 </dialog>
 

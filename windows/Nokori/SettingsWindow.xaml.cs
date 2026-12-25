@@ -5,22 +5,26 @@ namespace Nokori;
 
 public partial class SettingsWindow : Window
 {
-    readonly Auth auth;
+    readonly Store store;
 
-    public SettingsWindow(Auth auth)
+    public SettingsWindow(Store store)
     {
-        this.auth = auth;
+        this.store = store;
+        var auth = store.Auth;
         InitializeComponent();
+        (UserBox.ItemsSource, UserBox.Text) = (store.Users, auth.Account.User);
         // シークレットがない時に残っているのは、以前の方式で使った Web 用のID。ここでは使えない
         if (auth.IsConfigured) (IdBox.Text, SecretBox.Password) = (auth.Account.ClientId, auth.Account.ClientSecret);
-        Loaded += (_, _) => IdBox.Focus();
+        Loaded += (_, _) => UserBox.Focus();
     }
 
     void Save_Click(object s, RoutedEventArgs e)
     {
         try
         {
-            auth.SetClient(ClientFile.ParseId(IdBox.Text), ClientFile.ParseSecret(SecretBox.Password));
+            var (user, id, secret) = (ClientFile.ParseUser(UserBox.Text), ClientFile.ParseId(IdBox.Text), ClientFile.ParseSecret(SecretBox.Password));
+            store.Auth.SetClient(id, secret);
+            store.SetUser(user);
             DialogResult = true;
         }
         catch (InvalidDataException ex)
