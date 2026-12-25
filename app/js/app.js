@@ -236,7 +236,7 @@ const STATUS = {
   error: (s) => `同期できませんでした。${s.detail}`,
   ask: () => '他の端末で更新があります',
   held: () => '他の端末の更新を、まだ反映していません',
-  confirm: () => '新しいパスワードの確認中',
+  confirm: () => '新しい登録の確認中',
   user: () => 'ユーザー名を設定してください',
   password: (s) => s.detail,
   login: () => (auth.getEmail() ? 'Googleへの再接続が必要です' : 'この端末だけに保存しています'),
@@ -551,7 +551,7 @@ function openSettings(id = auth.getClientId()) {
   auth.prepare().catch(() => {});
   settingsForm.elements.clientId.value = id;
   settingsForm.elements.user.value = auth.getUser();
-  settingsForm.elements.password.value = '';
+  settingsForm.elements.password.value = settingsForm.elements.password2.value = '';
   settingsForm.elements.password.placeholder = auth.getKey() ? '入力済み' : '';
   renderMembers();
   $('users').replaceChildren(...store.getUsers().map((value) => Object.assign(el('option'), { value })));
@@ -636,11 +636,16 @@ settingsForm.addEventListener('submit', (e) => {
     return;
   }
   // 同じ名前で入力済みなら、パスワードは空のままでよい
-  const { password } = settingsForm.elements;
+  const { password, password2 } = settingsForm.elements;
   const bad = (password.value || name.user !== auth.getUser() || !auth.getKey()) && passwordError(password.value);
   if (bad) {
     $('settingsMsg').textContent = bad;
     password.focus();
+    return;
+  }
+  if (password.value !== password2.value) {
+    $('settingsMsg').textContent = '2つのパスワードが違います。';
+    password2.focus();
     return;
   }
   try {
@@ -679,19 +684,14 @@ function askUpdate(count) {
   });
 }
 
-/** 新しいパスワードの打ち間違いを防ぐため、もう一度入力してもらう。やめたら null */
-function askPassword(user) {
-  const d = $('newPassword');
-  const input = d.querySelector('input');
-  $('newPasswordText').textContent = `「${user}」に新しくパスワードを付けます。確認のため、もう一度入力してください。`;
-  input.value = '';
+/** その名前にまだパスワードがない時に尋ねる。名前の打ち間違いで、別の人として登録するのを防ぐ */
+function askNew(user) {
+  const d = $('newUser');
+  $('newUserText').textContent = `「${user}」には、まだパスワードがありません。このパスワードで新しく登録しますか？`;
   d.returnValue = '';
   d.showModal();
   return new Promise((resolve) => {
-    d.addEventListener('close', () => {
-      resolve(d.returnValue === 'yes' ? input.value : null);
-      input.value = '';
-    }, { once: true });
+    d.addEventListener('close', () => resolve(d.returnValue === 'yes'), { once: true });
   });
 }
 
@@ -742,8 +742,7 @@ setInterval(() => {
 }, 10000);
 
 showTab(localStorage.getItem('nokori.tab') === 'memo' ? 'memo' : 'schedule');
-$('newPasswordCancel').addEventListener('click', () => $('newPassword').close());
-store.init(render, askUpdate, askPassword);
+store.init(render, askUpdate, askNew);
 if (auth.isConfigured()) auth.prepare().catch(() => {}); // 失敗は押した時に知らせる
 else notice('Googleとの連携が未設定です。「設定」から連携すると、クラウドに保存して他の端末でも使えます。');
 render();

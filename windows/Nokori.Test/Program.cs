@@ -29,7 +29,7 @@ if (args is ["--open", var who, var pass])
     au.SetClient("123-abc.apps.googleusercontent.com", "dummy-secret");
     await au.LoginAsync(CancellationToken.None);
     var st = new Store(f, au, new Drive(h, Endpoints.Dummy));
-    st.ConfirmPassword = _ => Task.FromResult<string?>(pass);
+    st.ConfirmNew = _ => Task.FromResult(true);
     st.SetUser(who, pass);
     await st.SyncAsync();
     Console.WriteLine($"{st.State} {st.Detail} 管理者:{st.Admin} [{string.Join(",", st.Items.Where(i => !i.Deleted).Select(i => i.Title))}]");
@@ -62,7 +62,7 @@ if (args.Contains("--seed"))
         new Item { Id = "c3", Title = "文字の色", Date = t.AddDays(5), Stages = [Mark(7, "#c2185b", false)], CreatedAt = 1 },
         new Item { Id = WorkDays.DayoffId(t.AddDays(7)), Type = "dayoff", Date = t.AddDays(7), Kind = "paid" });
     await st.SyncAsync();
-    st.ConfirmPassword = _ => Task.FromResult<string?>("taro-pass-1");
+    st.ConfirmNew = _ => Task.FromResult(true);
     st.SetUser("太郎", "taro-pass-1");
     await st.SyncAsync();
     Console.WriteLine($"{st.State} {st.Items.Count}件");
@@ -209,8 +209,8 @@ async Task UserTests()
     const string Taro = "taro-パスワード", Hana = "hana-pass-1";
     await Ctl("reset");
     var (a, b) = (Open("u1"), Open("u2"));
-    a.ConfirmPassword = _ => Task.FromResult<string?>("違う入力");
-    b.ConfirmPassword = _ => Task.FromResult<string?>(Hana);
+    a.ConfirmNew = _ => Task.FromResult(false);
+    b.ConfirmNew = _ => Task.FromResult(true);
     await Login(a);
     a.Put(Memo("a", "前から"));
     await a.SyncAsync();
@@ -219,8 +219,8 @@ async Task UserTests()
     a.SetUser("太郎", Taro);
     Eq("登録した直後も前の内容が見える", Titles(a), "前から");
     await a.SyncAsync();
-    Eq("新しいパスワードの打ち間違いは登録しない", (a.State, await Names(), Titles(a)), (SyncState.PasswordRequired, "nokori-data.json", "前から"));
-    a.ConfirmPassword = _ => Task.FromResult<string?>(Taro);
+    Eq("「やめる」なら登録しない", (a.State, await Names(), Titles(a)), (SyncState.PasswordRequired, "nokori-data.json", "前から"));
+    a.ConfirmNew = _ => Task.FromResult(true);
     a.SetUser("太郎", Taro);
     await a.SyncAsync();
     Eq("最初に登録した人が前のデータを引き継ぎ、管理者になる", (await Names(), Titles(a), a.State, a.Admin), ("nokori-data-太郎.json\nnokori-admin.json", "前から", SyncState.Saved, "太郎"));

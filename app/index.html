@@ -137,6 +137,7 @@
     <label>ユーザー名<input name="user" maxlength="30" autocomplete="off" list="users"></label>
     <datalist id="users"></datalist>
     <label>パスワード（8文字以上）<input name="password" type="password" autocomplete="current-password"></label>
+    <label>パスワード（確認）<input name="password2" type="password" autocomplete="off"></label>
     <p class="hint">他の端末でも、同じ名前とパスワードにすると同じ内容が見られます。クラウドのデータはパスワードで暗号化します。忘れた時は、管理者（最初にパスワードを付けた人）が初期化できます。<strong>管理者のパスワードは、忘れると誰にも戻せません。</strong></p>
     <details id="members" hidden><summary>パスワードの変更・初期化</summary>
       <p class="hint" id="memberHint"></p>
@@ -154,12 +155,11 @@
   </form>
 </dialog>
 
-<dialog id="newPassword" aria-labelledby="newPasswordText">
+<dialog id="newUser" aria-labelledby="newUserText">
   <form method="dialog">
-    <p id="newPasswordText"></p>
-    <label>パスワード（もう一度）<input type="password" autocomplete="new-password"></label>
+    <p id="newUserText"></p>
     <p class="hint">最初にパスワードを付けた人が管理者です。管理者のパスワードは、忘れると誰にも戻せないので、必ず控えておいてください。</p>
-    <div class="actions"><span class="gap"></span><button type="button" class="btn" id="newPasswordCancel">やめる</button><button class="btn primary" value="yes">決定</button></div>
+    <div class="actions"><span class="gap"></span><button class="btn" value="no">やめる</button><button class="btn primary" value="yes">登録</button></div>
   </form>
 </dialog>
 
@@ -167,7 +167,7 @@
   <form id="resetForm" method="dialog">
     <p id="resetText"></p>
     <label>新しいパスワード（8文字以上）<input name="first" type="password" autocomplete="new-password"></label>
-    <label>もう一度<input name="second" type="password" autocomplete="new-password"></label>
+    <label>新しいパスワード（確認）<input name="second" type="password" autocomplete="new-password"></label>
     <p class="hint" id="resetMsg" role="status"></p>
     <div class="actions"><span class="gap"></span><button type="button" class="btn" id="resetCancel">やめる</button><button type="submit" class="btn primary">決定</button></div>
   </form>

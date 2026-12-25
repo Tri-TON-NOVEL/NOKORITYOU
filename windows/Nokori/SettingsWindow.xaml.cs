@@ -61,6 +61,7 @@ public partial class SettingsWindow : Window
             var (user, id, secret) = (ClientFile.ParseUser(UserBox.Text), ClientFile.ParseId(IdBox.Text), ClientFile.ParseSecret(SecretBox.Password));
             // 同じ名前で入力済みなら、パスワードは空のままでよい
             if (PasswordBox.Password != "" || user != store.Auth.Account.User || store.Auth.Account.Key == "") ClientFile.ParsePassword(PasswordBox.Password);
+            if (PasswordBox.Password != PasswordBox2.Password) throw new InvalidDataException("2つのパスワードが違います。");
             store.SetUser(user, PasswordBox.Password);
             store.Auth.SetClient(id, secret);
             DialogResult = true;

@@ -7,6 +7,8 @@
     <ComboBox x:Name="UserBox" IsEditable="True" HorizontalAlignment="Stretch"/>
     <Label x:Name="PasswordLabel" Target="{Binding ElementName=PasswordBox}" Content="パスワード（8文字以上）" Padding="0,14,0,4"/>
     <PasswordBox x:Name="PasswordBox"/>
+    <Label Target="{Binding ElementName=PasswordBox2}" Content="パスワード（確認）" Padding="0,14,0,4"/>
+    <PasswordBox x:Name="PasswordBox2"/>
     <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" TextWrapping="Wrap" Text="他の端末でも、同じ名前とパスワードにすると同じ内容が見られます。クラウドのデータはパスワードで暗号化します。忘れた時は、管理者（最初にパスワードを付けた人）が初期化できます。管理者のパスワードは、忘れると誰にも戻せません。"/>
     <Expander x:Name="MemberBox" Header="パスワードの変更・初期化" Margin="0,12,0,0">
       <StackPanel>

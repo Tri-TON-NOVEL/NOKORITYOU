@@ -32,8 +32,8 @@ let notify = () => {};
 let confirmUpdate = async () => true;
 let admin = null; // 管理者の情報（クラウドの控え）
 let password = null; // 設定画面で入力され、まだ確かめていないパスワード
-let confirmed = false; // 新しいパスワードを、もう一度入力して確かめた
-let confirmPassword = async () => null;
+let confirmed = false; // 新しく登録してよいか確かめた
+let confirmNew = async () => false;
 
 function resolveOwner() {
   const email = auth.getEmail();
@@ -74,11 +74,11 @@ export const hasUnsaved = () => Object.keys(localStorage).some((k) => k.startsWi
 export const isSyncing = () => running;
 
 /** onChange: 再描画、onUpdate: 他の端末の更新を取り込むか尋ねる（件数を受け取り、真偽を返す）、
- *  onNewPassword: 新しいパスワードをもう一度入力してもらう（名前を受け取り、入力か null を返す） */
-export function init(onChange, onUpdate, onNewPassword) {
+ *  onNew: その名前にまだパスワードがない時、新しく登録するか尋ねる（名前を受け取り、真偽を返す） */
+export function init(onChange, onUpdate, onNew) {
   notify = onChange;
   confirmUpdate = onUpdate;
-  confirmPassword = onNewPassword;
+  confirmNew = onNew;
 }
 
 export function save(...items) {
@@ -195,12 +195,12 @@ async function syncOnce(token) {
   if (started !== epoch) { again = true; return; }
   if (password && !confirmed && locked < 0) {
     setStatus('confirm');
-    const typed = await confirmPassword(user);
+    const yes = await confirmNew(user);
     if (started !== epoch) { again = true; return; }
-    confirmed = typed === password;
-    if (!confirmed) {
+    confirmed = yes;
+    if (!yes) {
       password = null;
-      throw new PasswordRequired(typed === null ? 'パスワードを設定してください' : 'もう一度入力したパスワードが違います');
+      throw new PasswordRequired('パスワードを設定してください');
     }
     setStatus('syncing');
     again = true; // 確かめている間に他の端末が登録したかもしれないので、読み直す

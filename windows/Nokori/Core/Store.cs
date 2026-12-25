@@ -7,7 +7,7 @@ namespace Nokori.Core;
 
 /// <summary>
 /// Asking=更新を取り込むか尋ねている、Held=「更新しない」を選んだ、UserRequired=ユーザー名の設定が必要、
-/// Confirming=新しいパスワードの確認中、PasswordRequired=パスワードの入力が必要
+/// Confirming=新しい登録の確認中、PasswordRequired=パスワードの入力が必要
 /// </summary>
 public enum SyncState { Idle, Unconfigured, LoginRequired, UserRequired, PasswordRequired, Syncing, Asking, Confirming, Held, Saved, Offline, Error }
 
@@ -35,13 +35,13 @@ public sealed class Store
     public string Detail { get; private set; } = "";
     public DateTime SavedAt { get; private set; }
     string password = ""; // 設定画面で入力され、まだ確かめていないパスワード
-    bool confirmed;       // 新しいパスワードを、もう一度入力して確かめた
+    bool confirmed;       // 新しく登録してよいか確かめた
     JsonNode? admin;      // 管理者の情報（クラウドの控え）
     string? adminFile;
 
     public event Action? Changed;
-    /// <summary>新しいパスワードをもう一度入力してもらう。名前を受け取り、入力か null を返す</summary>
-    public Func<string, Task<string?>> ConfirmPassword { get; set; } = _ => Task.FromResult<string?>(null);
+    /// <summary>その名前にまだパスワードがない時、新しく登録するか尋ねる。名前を受け取る</summary>
+    public Func<string, Task<bool>> ConfirmNew { get; set; } = _ => Task.FromResult(false);
     /// <summary>管理者のユーザー名</summary>
     public string Admin => (string?)admin?["user"] ?? "";
     /// <summary>クラウドに保存データのあるユーザー名</summary>
@@ -184,13 +184,13 @@ public sealed class Store
         if (password != "" && !confirmed && locked < 0)
         {
             Set(SyncState.Confirming);
-            var typed = await ConfirmPassword(user);
+            var yes = await ConfirmNew(user);
             if (started != epoch) { again = true; return; }
-            confirmed = typed == password;
-            if (!confirmed)
+            confirmed = yes;
+            if (!yes)
             {
                 password = "";
-                throw new PasswordRequiredException(typed is null ? "パスワードを設定してください" : "もう一度入力したパスワードが違います");
+                throw new PasswordRequiredException("パスワードを設定してください");
             }
             Set(SyncState.Syncing);
             again = true; // 確かめている間に他の端末が登録したかもしれないので、読み直す

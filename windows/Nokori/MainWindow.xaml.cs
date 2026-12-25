@@ -106,12 +106,11 @@ public partial class MainWindow : Window
         // 予定の編集中などに見つかった時は、その画面の手前に出す
         Window Front() => Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
         store.ConfirmUpdate = count => Task.FromResult(new UpdateWindow(count) { Owner = Front() }.ShowDialog() == true);
-        store.ConfirmPassword = user =>
-        {
-            var w = new PasswordWindow($"「{user}」に新しくパスワードを付けます。確認のため、もう一度入力してください。\n\n"
-                + "最初にパスワードを付けた人が管理者です。管理者のパスワードは、忘れると誰にも戻せないので、必ず控えておいてください。") { Owner = Front() };
-            return Task.FromResult(w.ShowDialog() == true ? w.Password : null);
-        };
+        // 名前の打ち間違いで、別の人として登録するのを防ぐ
+        store.ConfirmNew = user => Task.FromResult(MessageBox.Show(Front(),
+            $"「{user}」には、まだパスワードがありません。このパスワードで新しく登録しますか？\n\n"
+            + "最初にパスワードを付けた人が管理者です。管理者のパスワードは、忘れると誰にも戻せないので、必ず控えておいてください。",
+            "のこり帳", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK);
         undoTimer.Tick += (_, _) => HideUndo();
         dayTimer.Tick += (_, _) => Tick();
         dayTimer.Start();
@@ -291,7 +290,7 @@ public partial class MainWindow : Window
             SyncState.LoginRequired => known ? "Googleへの再接続が必要です" : "このPCだけに保存しています",
             SyncState.UserRequired => "ユーザー名を設定してください",
             SyncState.PasswordRequired => store.Detail,
-            SyncState.Confirming => "新しいパスワードの確認中",
+            SyncState.Confirming => "新しい登録の確認中",
             SyncState.Asking => "他の端末で更新があります",
             SyncState.Held => "他の端末の更新を、まだ反映していません",
             SyncState.Syncing => "同期中…",
