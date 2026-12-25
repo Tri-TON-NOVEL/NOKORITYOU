@@ -109,7 +109,7 @@ public partial class MainWindow : Window
         // 名前の打ち間違いで、別の人として登録するのを防ぐ
         store.ConfirmNew = user => Task.FromResult(MessageBox.Show(Front(),
             $"「{user}」には、まだパスワードがありません。このパスワードで新しく登録しますか？\n\n"
-            + "最初にパスワードを付けた人が管理者です。管理者のパスワードは、忘れると誰にも戻せないので、必ず控えておいてください。",
+            + "忘れた時は、「のこり帳 パスワード初期化」アプリで付け直せます。",
             "のこり帳", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK);
         undoTimer.Tick += (_, _) => HideUndo();
         dayTimer.Tick += (_, _) => Tick();

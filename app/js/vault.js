@@ -2,9 +2,9 @@
 //
 // 保存データは、人ごとに1つの「データの鍵」で暗号化する（AES-256-GCM）。データの鍵は2通りに包んでファイルに添える。
 //   - 本人のパスワードから作った鍵（PBKDF2）で包んだもの
-//   - 管理者の公開鍵（RSA-OAEP）で包んだもの。管理者がパスワードを初期化する時だけ使う
+//   - 初期化用の公開鍵（RSA-OAEP）で包んだもの。初期化アプリ（windows/Nokori.Reset）だけが使う
 // パスワードの変更や初期化では包み直すだけなので、データの鍵を持っている端末はそのまま使える。
-// 管理者の秘密鍵は、管理者のデータの鍵で暗号化して nokori-admin.json に置く。
+// 初期化用の鍵の組は nokori-admin.json に置く。秘密鍵もそのまま入れるので、同じ Google アカウントに入れる人なら使える。
 const ITERATIONS = 600000;
 const RSA = { name: 'RSA-OAEP', hash: 'SHA-256' };
 
@@ -61,25 +61,23 @@ export async function decrypt(raw, key) {
   return body && JSON.parse(new TextDecoder().decode(body));
 }
 
-/** user を管理者にする */
-export async function newAdmin(user, key) {
+/** 初期化用の鍵を作る */
+export async function newAdmin() {
   const pair = await crypto.subtle.generateKey({ ...RSA, modulusLength: 3072, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['encrypt', 'decrypt']);
   return {
-    version: 1, id: crypto.randomUUID(), user,
+    version: 2, id: crypto.randomUUID(),
     publicKey: toBase64(await crypto.subtle.exportKey('spki', pair.publicKey)),
-    privateKey: await seal(key, await crypto.subtle.exportKey('pkcs8', pair.privateKey)),
+    privateKey: toBase64(await crypto.subtle.exportKey('pkcs8', pair.privateKey)),
   };
+}
+
+/** 以前の版の形（最初にパスワードを付けた人のデータの鍵で、秘密鍵を暗号化したもの）を今の形に直す。鍵が違えば null */
+export async function adoptAdmin({ id, publicKey, privateKey }, key) {
+  const pkcs8 = await unseal(key, privateKey);
+  return pkcs8 && { version: 2, id, publicKey, privateKey: toBase64(pkcs8) };
 }
 
 export async function wrapForAdmin(admin, key) {
   const pub = await crypto.subtle.importKey('spki', fromBase64(admin.publicKey), RSA, false, ['encrypt']);
   return { id: admin.id, data: toBase64(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, pub, fromBase64(key))) };
-}
-
-/** 管理者として、他の人のデータの鍵を取り出す。できなければ null */
-export async function unwrapAsAdmin(admin, adminKey, raw) {
-  const pkcs8 = raw.admin?.id === admin.id && await unseal(adminKey, admin.privateKey);
-  if (!pkcs8) return null;
-  const key = await crypto.subtle.importKey('pkcs8', pkcs8, RSA, false, ['decrypt']);
-  return toBase64(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, key, fromBase64(raw.admin.data)));
 }

@@ -9,13 +9,10 @@
     <PasswordBox x:Name="PasswordBox"/>
     <Label Target="{Binding ElementName=PasswordBox2}" Content="パスワード（確認）" Padding="0,14,0,4"/>
     <PasswordBox x:Name="PasswordBox2"/>
-    <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" TextWrapping="Wrap" Text="他の端末でも、同じ名前とパスワードにすると同じ内容が見られます。クラウドのデータはパスワードで暗号化します。忘れた時は、管理者（最初にパスワードを付けた人）が初期化できます。管理者のパスワードは、忘れると誰にも戻せません。"/>
-    <Expander x:Name="MemberBox" Header="パスワードの変更・初期化" Margin="0,12,0,0">
-      <StackPanel>
-        <TextBlock x:Name="MemberHint" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
-        <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="MemberList"/></ScrollViewer>
-      </StackPanel>
-    </Expander>
+    <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" TextWrapping="Wrap" Text="他の端末でも、同じ名前とパスワードにすると同じ内容が見られます。クラウドのデータはパスワードで暗号化します。忘れた時は、「のこり帳 パスワード初期化」アプリで付け直せます。"/>
+    <StackPanel x:Name="ChangePanel" HorizontalAlignment="Left" Margin="0,10,0,0">
+      <Button Content="パスワードを変更…" Style="{StaticResource Plain}" Click="Change_Click"/>
+    </StackPanel>
     <Label Target="{Binding ElementName=IdBox}" Content="デスクトップ クライアントID" Padding="0,14,0,4"/>
     <TextBox x:Name="IdBox"/>
     <Label Target="{Binding ElementName=SecretBox}" Content="クライアント シークレット" Padding="0,14,0,4"/>

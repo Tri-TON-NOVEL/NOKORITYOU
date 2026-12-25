@@ -14,7 +14,7 @@ public sealed partial class Drive(HttpClient http, Endpoints ep)
 {
     static string FileName(string user) => user == "" ? "nokori-data.json" : $"nokori-data-{user}.json";
 
-    const string AdminName = "nokori-admin.json"; // 管理者の情報（Vault.NewAdmin）
+    const string AdminName = "nokori-admin.json"; // 初期化用の鍵（Vault.NewAdmin）
 
     [GeneratedRegex(@"^nokori-data(?:-(.+))?\.json$")]
     private static partial Regex FilePattern();
@@ -37,7 +37,7 @@ public sealed partial class Drive(HttpClient http, Endpoints ep)
     public async Task<string> EmailAsync(string token, CancellationToken ct) =>
         JsonNode.Parse(await CallAsync(token, HttpMethod.Get, $"{ep.Api}/about?fields=user(emailAddress)", null, ct))!["user"]!["emailAddress"]!.ToString();
 
-    /// <summary>全ユーザーの保存ファイルと、管理者の情報のファイルID</summary>
+    /// <summary>全ユーザーの保存ファイルと、初期化用の鍵のファイルID</summary>
     public async Task<(List<CloudFile> Files, string? AdminId)> ListAsync(string token, CancellationToken ct)
     {
         var q = Query(new() { ["spaces"] = "appDataFolder", ["q"] = "name contains 'nokori-'", ["orderBy"] = "createdTime", ["pageSize"] = "1000", ["fields"] = "files(id,name)" });

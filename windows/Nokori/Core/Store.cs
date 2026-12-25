@@ -36,14 +36,12 @@ public sealed class Store
     public DateTime SavedAt { get; private set; }
     string password = ""; // 設定画面で入力され、まだ確かめていないパスワード
     bool confirmed;       // 新しく登録してよいか確かめた
-    JsonNode? admin;      // 管理者の情報（クラウドの控え）
+    JsonNode? admin;      // 初期化用の鍵（クラウドの控え）
     string? adminFile;
 
     public event Action? Changed;
     /// <summary>その名前にまだパスワードがない時、新しく登録するか尋ねる。名前を受け取る</summary>
     public Func<string, Task<bool>> ConfirmNew { get; set; } = _ => Task.FromResult(false);
-    /// <summary>管理者のユーザー名</summary>
-    public string Admin => (string?)admin?["user"] ?? "";
     /// <summary>クラウドに保存データのあるユーザー名</summary>
     public string[] Users { get; private set; } = [];
     /// <summary>他の端末の更新を取り込むか尋ねる。件数を受け取る</summary>
@@ -242,8 +240,8 @@ public sealed class Store
         var text = Model.Serialize(merged);
         // 暗号化していないファイルは、上書きすると前の版に中身が残るので、新しく作ってから消す
         var keep = user != "" ? locked : ids.Count > 0 ? 0 : -1;
-        // 管理者が初期化できるように、データの鍵を管理者用にも包んでおく
-        var wrap = user != "" && admin is not null && Admin != user && (string?)head!["admin"]?["id"] != (string?)admin["id"];
+        // 初期化アプリ（Nokori.Reset）で付け直せるように、データの鍵を初期化用の鍵でも包んでおく
+        var wrap = user != "" && admin is not null && (string?)head!["admin"]?["id"] != (string?)admin["id"];
         if (wrap) head!["admin"] = Vault.WrapForAdmin(admin!, key);
         string Body() => user == "" ? text : Vault.Encrypt(head!, key, text);
         if (keep < 0)
@@ -254,11 +252,15 @@ public sealed class Store
         else if (wrap || text != Model.Serialize(remotes[keep])) await drive.UpdateAsync(token, ids[keep], Body(), ct);
         for (var i = 0; i < ids.Count; i++) if (i != keep) await drive.DeleteAsync(token, ids[i], ct);
 
-        // 最初にパスワードを付けた人が管理者になる。管理者のデータが作り直された時は、管理者の鍵も作り直す
-        if (user != "" && (admin is null || (Admin == user && keep < 0)))
+        // 初期化用の鍵がなければ作る。以前の版の管理者の鍵は、その人の端末で今の形に直す（データが作り直されていて直せなければ、作り直す）
+        if (user != "" && (admin is null || (string?)admin["user"] == user))
         {
-            await drive.CreateAdminAsync(token, await Task.Run(() => Vault.NewAdmin(user, key)), ct);
-            if (adminFile is not null) await drive.DeleteAsync(token, adminFile, ct);
+            if (admin is not null && Vault.AdoptAdmin(admin, key) is { } next) await drive.UpdateAsync(token, adminFile!, next, ct);
+            else
+            {
+                await drive.CreateAdminAsync(token, await Task.Run(Vault.NewAdmin), ct);
+                if (adminFile is not null) await drive.DeleteAsync(token, adminFile, ct);
+            }
             (admin, adminFile) = (null, null); // 次の同期で読む
             again = true;
         }
@@ -291,11 +293,11 @@ public sealed class Store
         return (datas, head, key);
     }
 
-    /// <summary>パスワードを付け直す。自分のものか、管理者なら他の人のものも。今使っている端末は、そのまま使える</summary>
-    public async Task ChangePasswordAsync(string user, string newPassword)
+    /// <summary>自分のパスワードを変える。今使っている端末は、そのまま使える</summary>
+    public async Task ChangePasswordAsync(string newPassword)
     {
         if (running is { IsCompleted: false }) throw new InvalidDataException("同期中です。少し待ってから、もう一度お試しください。");
-        var work = ChangeAsync(user, newPassword);
+        var work = ChangeAsync(newPassword);
         running = work;
         try { await work; }
         catch (LoginRequiredException) { throw new InvalidDataException("Googleに再接続してから、もう一度お試しください。"); }
@@ -306,19 +308,16 @@ public sealed class Store
         finally { _ = SyncAsync(); }
     }
 
-    async Task ChangeAsync(string user, string newPassword)
+    async Task ChangeAsync(string newPassword)
     {
-        var (token, ct, count) = (Auth.GetAccessToken(), CancellationToken.None, 0);
+        var (token, ct, user, key) = (Auth.GetAccessToken(), CancellationToken.None, Auth.Account.User, Auth.Account.Key);
         foreach (var f in (await drive.ListAsync(token, ct)).Files.Where(f => f.User == user))
         {
             var raw = Vault.ParseFile(await drive.DownloadAsync(token, f.Id, ct));
             if (!Vault.IsEncrypted(raw)) continue;
-            var key = user == Auth.Account.User ? Auth.Account.Key : admin is null ? null : Vault.UnwrapAsAdmin(admin, Auth.Account.Key, raw);
-            if (string.IsNullOrEmpty(key)) throw new InvalidDataException($"「{user}」は、パスワードを付けてからまだ同期していないため、初期化できません。");
+            if (Vault.Decrypt(raw, key) is null) throw new InvalidDataException("先に、今のパスワードを入力して同期してください。");
             await drive.UpdateAsync(token, f.Id, await Task.Run(() => Vault.ChangePassword(raw, key, newPassword)), ct);
-            count++;
         }
-        if (count == 0) throw new InvalidDataException($"「{user}」には、まだパスワードがありません。");
     }
 
     /// <summary>取り込むと、この端末で変わる項目の数</summary>

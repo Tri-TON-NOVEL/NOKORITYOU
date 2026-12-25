@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Nokori.Reset</RootNamespace>
+    <AssemblyName>NokoriReset</AssemblyName>
+    <AssemblyTitle>のこり帳 パスワード初期化</AssemblyTitle>
+    <Product>のこり帳 パスワード初期化</Product>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>..\Nokori\nokori.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>ja</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Compile Include="..\Nokori\Core\*.cs" LinkBase="Core" />
+    <Resource Include="..\Nokori\nokori.ico" Link="nokori.ico" />
+  </ItemGroup>
+</Project>

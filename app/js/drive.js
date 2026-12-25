@@ -4,7 +4,7 @@ const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 // ファイル名にユーザー名を入れる。登録前のデータは nokori-data.json
 const fileName = (user) => (user ? `nokori-data-${user}.json` : 'nokori-data.json');
 const FILE = /^nokori-data(?:-(.+))?\.json$/;
-const ADMIN = 'nokori-admin.json'; // 管理者の情報（vault.js の newAdmin）
+const ADMIN = 'nokori-admin.json'; // 初期化用の鍵（vault.js の newAdmin）
 
 export class DriveError extends Error {
   constructor(status, detail) {
@@ -31,7 +31,7 @@ export async function getAccountEmail(token) {
   return r.user.emailAddress;
 }
 
-/** 全ユーザーの保存ファイル [{ id, user }] と、管理者の情報のファイルID。登録前のデータは user が空 */
+/** 全ユーザーの保存ファイル [{ id, user }] と、初期化用の鍵のファイルID。登録前のデータは user が空 */
 export async function listFiles(token) {
   const q = new URLSearchParams({
     spaces: 'appDataFolder', q: "name contains 'nokori-'", orderBy: 'createdTime', pageSize: '1000', fields: 'files(id,name)',

@@ -138,11 +138,8 @@
     <datalist id="users"></datalist>
     <label>パスワード（8文字以上）<input name="password" type="password" autocomplete="current-password"></label>
     <label>パスワード（確認）<input name="password2" type="password" autocomplete="off"></label>
-    <p class="hint">他の端末でも、同じ名前とパスワードにすると同じ内容が見られます。クラウドのデータはパスワードで暗号化します。忘れた時は、管理者（最初にパスワードを付けた人）が初期化できます。<strong>管理者のパスワードは、忘れると誰にも戻せません。</strong></p>
-    <details id="members" hidden><summary>パスワードの変更・初期化</summary>
-      <p class="hint" id="memberHint"></p>
-      <ul class="members" id="memberList"></ul>
-    </details>
+    <p class="hint">他の端末でも、同じ名前とパスワードにすると同じ内容が見られます。クラウドのデータはパスワードで暗号化します。忘れた時は、Windows の「のこり帳 パスワード初期化」アプリで付け直せます。</p>
+    <div id="changeBox" hidden><button type="button" class="btn small" id="changePassword">パスワードを変更</button></div>
     <label>クライアントID<input name="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx.apps.googleusercontent.com"></label>
     <p class="hint">英語学習アプリと同じIDを使えます。</p>
     <div id="shareBox" class="hint" hidden>他の端末では、このリンクを開くとIDの入力を省けます。<button type="button" class="btn small" id="copyShare">他の端末用のリンクをコピー</button></div>
@@ -158,7 +155,7 @@
 <dialog id="newUser" aria-labelledby="newUserText">
   <form method="dialog">
     <p id="newUserText"></p>
-    <p class="hint">最初にパスワードを付けた人が管理者です。管理者のパスワードは、忘れると誰にも戻せないので、必ず控えておいてください。</p>
+    <p class="hint">忘れた時は、Windows の「のこり帳 パスワード初期化」アプリで付け直せます。</p>
     <div class="actions"><span class="gap"></span><button class="btn" value="no">やめる</button><button class="btn primary" value="yes">登録</button></div>
   </form>
 </dialog>

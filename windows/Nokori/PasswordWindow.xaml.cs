@@ -19,7 +19,6 @@ public partial class PasswordWindow : Window
 
     async void Ok_Click(object s, RoutedEventArgs e)
     {
-
         OkButton.IsEnabled = false;
         try
         {

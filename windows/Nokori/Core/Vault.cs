@@ -11,7 +11,7 @@ public static class Vault
 {
     const int Iterations = 600000;
 
-    static JsonObject Seal(string key, byte[] plain)
+    internal static JsonObject Seal(string key, byte[] plain)
     {
         var iv = RandomNumberGenerator.GetBytes(12);
         var body = new byte[plain.Length + 16]; // 末尾の16バイトは改ざん検出用
@@ -80,16 +80,19 @@ public static class Vault
         return raw.ToJsonString();
     }
 
-    /// <summary>user を管理者にする</summary>
-    public static string NewAdmin(string user, string key)
+    /// <summary>初期化用の鍵（nokori-admin.json）を作る。秘密鍵もそのまま入れるので、同じ Google アカウントに入れる人なら使える</summary>
+    public static string NewAdmin()
     {
         using var rsa = RSA.Create(3072);
-        return new JsonObject
-        {
-            ["version"] = 1, ["id"] = Guid.NewGuid().ToString(), ["user"] = user,
-            ["publicKey"] = Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo()), ["privateKey"] = Seal(key, rsa.ExportPkcs8PrivateKey()),
-        }.ToJsonString();
+        return AdminFile(Guid.NewGuid().ToString(), Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo()), rsa.ExportPkcs8PrivateKey());
     }
+
+    static string AdminFile(string id, string publicKey, byte[] privateKey) => new JsonObject
+        { ["version"] = 2, ["id"] = id, ["publicKey"] = publicKey, ["privateKey"] = Convert.ToBase64String(privateKey) }.ToJsonString();
+
+    /// <summary>以前の版の形（最初にパスワードを付けた人のデータの鍵で、秘密鍵を暗号化したもの）を今の形に直す。鍵が違えば null</summary>
+    public static string? AdoptAdmin(JsonNode old, string key) =>
+        Unseal(key, old["privateKey"]!) is { } pkcs8 ? AdminFile((string)old["id"]!, (string)old["publicKey"]!, pkcs8) : null;
 
     public static JsonObject WrapForAdmin(JsonNode admin, string key)
     {
@@ -102,12 +105,12 @@ public static class Vault
         };
     }
 
-    /// <summary>管理者として、他の人のデータの鍵を取り出す。できなければ null</summary>
-    public static string? UnwrapAsAdmin(JsonNode admin, string adminKey, JsonNode raw)
+    /// <summary>初期化用の鍵で、データの鍵を取り出す。できなければ null</summary>
+    public static string? UnwrapAsAdmin(JsonNode admin, JsonNode raw)
     {
-        if ((string?)raw["admin"]?["id"] != (string?)admin["id"] || Unseal(adminKey, admin["privateKey"]!) is not { } pkcs8) return null;
+        if ((string?)raw["admin"]?["id"] != (string?)admin["id"]) return null;
         using var rsa = RSA.Create();
-        rsa.ImportPkcs8PrivateKey(pkcs8, out _);
+        rsa.ImportPkcs8PrivateKey(Convert.FromBase64String((string)admin["privateKey"]!), out _);
         return Convert.ToBase64String(rsa.Decrypt(Convert.FromBase64String((string)raw["admin"]!["data"]!), RSAEncryptionPadding.OaepSHA256));
     }
 }
