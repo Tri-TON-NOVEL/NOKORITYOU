@@ -5,7 +5,7 @@ import { GOOGLE_CLIENT_ID } from '../config.js';
 // アプリ専用の隠し領域だけを読み書きできる権限。通常のドライブのファイルには触れない
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const GSI = 'https://accounts.google.com/gsi/client';
-const K = { client: 'nokori.clientId', token: 'nokori.token', email: 'nokori.email', user: 'nokori.user' };
+const K = { client: 'nokori.clientId', token: 'nokori.token', email: 'nokori.email', user: 'nokori.user', key: 'nokori.key' };
 
 /** 設定画面で登録したIDを優先し、なければ config.js の値を使う */
 export const getClientId = () => localStorage.getItem(K.client) || GOOGLE_CLIENT_ID.trim();
@@ -20,6 +20,9 @@ export const getEmail = () => localStorage.getItem(K.email);
 export const setEmail = (v) => localStorage.setItem(K.email, v);
 export const getUser = () => localStorage.getItem(K.user) ?? '';
 export const setUser = (v) => localStorage.setItem(K.user, v);
+/** データの鍵（vault.js）。この端末で一度パスワードを入力すれば、次からは聞かない */
+export const getKey = () => localStorage.getItem(K.key);
+export const setKey = (v) => (v ? localStorage.setItem(K.key, v) : localStorage.removeItem(K.key));
 export const clearToken = () => localStorage.removeItem(K.token);
 
 export function getToken() {
@@ -35,6 +38,7 @@ export function forgetAccount() {
   clearToken();
   localStorage.removeItem(K.email);
   localStorage.removeItem(K.user);
+  setKey(null);
 }
 
 let loading = null;

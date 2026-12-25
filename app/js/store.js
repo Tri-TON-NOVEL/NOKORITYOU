@@ -2,6 +2,7 @@
 import { emptyData, merge, parseData, put, sameData } from './model.js';
 import * as auth from './auth.js';
 import * as drive from './drive.js';
+import * as vault from './vault.js';
 
 const GUEST = 'guest';
 const dataKey = (owner) => `nokori.data.${owner}`;
@@ -10,6 +11,12 @@ const has = (owner) => localStorage.getItem(dataKey(owner)) !== null;
 const dirty = (owner) => localStorage.getItem(dirtyKey(owner)) === '1';
 /** 控えの持ち主。ユーザー名を登録する前の控えは、メールアドレスだけで表す */
 const ownerOf = (email, user) => (user ? `${email}|${user}` : email);
+
+// 前の版で切り替えた、他の人の控えを消す（未保存の変更があるものは残す）
+for (const k of Object.keys(localStorage)) {
+  const who = k.startsWith(dataKey('')) ? k.slice(dataKey('').length) : '';
+  if (who.includes('|') && !who.endsWith(`|${auth.getUser()}`) && !dirty(who)) forget(who);
+}
 
 let owner = resolveOwner();
 let data = load(owner);
@@ -23,6 +30,10 @@ let held = false; // 「更新しない」を選んだ
 let status = { kind: 'idle' };
 let notify = () => {};
 let confirmUpdate = async () => true;
+let admin = null; // 管理者の情報（クラウドの控え）
+let password = null; // 設定画面で入力され、まだ確かめていないパスワード
+let confirmed = false; // 新しいパスワードを、もう一度入力して確かめた
+let confirmPassword = async () => null;
 
 function resolveOwner() {
   const email = auth.getEmail();
@@ -62,10 +73,12 @@ export const isDirty = () => dirty(owner);
 export const hasUnsaved = () => Object.keys(localStorage).some((k) => k.startsWith(dirtyKey('')));
 export const isSyncing = () => running;
 
-/** onChange: 再描画、onUpdate: 他の端末の更新を取り込むか尋ねる（件数を受け取り、真偽を返す） */
-export function init(onChange, onUpdate) {
+/** onChange: 再描画、onUpdate: 他の端末の更新を取り込むか尋ねる（件数を受け取り、真偽を返す）、
+ *  onNewPassword: 新しいパスワードをもう一度入力してもらう（名前を受け取り、入力か null を返す） */
+export function init(onChange, onUpdate, onNewPassword) {
   notify = onChange;
   confirmUpdate = onUpdate;
+  confirmPassword = onNewPassword;
 }
 
 export function save(...items) {
@@ -77,11 +90,21 @@ export function save(...items) {
   sync();
 }
 
-/** ユーザー名を登録・切り替える。続けて sync を呼ぶ */
-export function setUser(name) {
-  if (name === auth.getUser()) return;
-  auth.setUser(name);
+/** ユーザー名とパスワードを登録・切り替える（パスワードが空なら、今の鍵のまま）。続けて sync を呼ぶ */
+export function setUser(name, newPassword) {
+  const change = name !== auth.getUser();
+  if (!change && !newPassword) return;
+  if (change && auth.getUser() && isDirty()) {
+    throw new Error(`「${auth.getUser()}」に、クラウドへ未保存の変更があります。同期してから切り替えてください。`);
+  }
   epoch += 1;
+  password = newPassword || null;
+  confirmed = false;
+  if (!change) return;
+  // 前の人の内容が、パスワードなしで見えないようにする
+  if (auth.getUser()) forget(owner);
+  auth.setKey(null);
+  auth.setUser(name);
   owner = resolveOwner();
   data = load(owner);
   held = false;
@@ -119,12 +142,43 @@ function countUpdates(merged) {
 }
 
 class UserRequired extends Error {}
+class PasswordRequired extends Error {}
+
+/** 保存ファイルの中身を読む。読めない暗号のファイルが1つでもあれば、書き込まずに止める */
+async function open(raws, user) {
+  const datas = [];
+  let head = null; // 使い続けるファイルの、鍵を包んだ部分
+  let key = null;
+  for (const raw of raws) {
+    if (!vault.isEncrypted(raw)) {
+      datas.push(parseData(raw));
+      continue;
+    }
+    const k = password ? await vault.unlock(raw, password) : auth.getKey();
+    const plain = k && await vault.decrypt(raw, k);
+    if (!plain) throw new PasswordRequired(password ? `「${user}」のパスワードが違います` : 'パスワードを入力してください');
+    datas.push(parseData(plain));
+    if (!head) [head, key] = [raw, k];
+  }
+  if (user && !head) {
+    if (!password) throw new PasswordRequired('パスワードを設定してください');
+    key = vault.newKey();
+    head = await vault.lock(key, password);
+  }
+  return { datas, head, key };
+}
+
+/** 管理者の情報。変わらないので、一度読んだら使い回す */
+async function loadAdmin(token, id) {
+  if (id !== admin?.fileId) admin = id ? { ...await drive.download(token, id), fileId: id } : null;
+}
 
 async function syncOnce(token) {
   const started = epoch;
   const user = auth.getUser();
   const email = await drive.getAccountEmail(token);
-  const all = await drive.listFiles(token);
+  const { files: all, adminId } = await drive.listFiles(token);
+  await loadAdmin(token, adminId);
   if (started !== epoch) { again = true; return; }
 
   const named = all.filter((f) => f.user);
@@ -133,11 +187,38 @@ async function syncOnce(token) {
   // 最初に登録した人が、名前のないデータを引き継ぐ
   const first = Boolean(user) && !named.length;
   const files = all.filter((f) => f.user === (first ? '' : user));
-  if (first) for (const f of files) await drive.rename(token, f.id, user);
+  if (user && !password && !auth.getKey()) throw new PasswordRequired('パスワードを設定してください');
 
-  const remotes = [];
-  for (const f of files) remotes.push(parseData(await drive.download(token, f.id)));
+  const raws = [];
+  for (const f of files) raws.push(await drive.download(token, f.id));
+  const locked = raws.findIndex(vault.isEncrypted); // 今後使うファイル。なければ -1
   if (started !== epoch) { again = true; return; }
+  if (password && !confirmed && locked < 0) {
+    setStatus('confirm');
+    const typed = await confirmPassword(user);
+    if (started !== epoch) { again = true; return; }
+    confirmed = typed === password;
+    if (!confirmed) {
+      password = null;
+      throw new PasswordRequired(typed === null ? 'パスワードを設定してください' : 'もう一度入力したパスワードが違います');
+    }
+    setStatus('syncing');
+    again = true; // 確かめている間に他の端末が登録したかもしれないので、読み直す
+    return;
+  }
+  const { datas: remotes, head, key } = await open(raws, user).catch((e) => {
+    if (e instanceof PasswordRequired && started === epoch) password = null;
+    throw e;
+  });
+  if (started !== epoch) { again = true; return; }
+  if (first) for (const f of files) await drive.rename(token, f.id, user);
+  if (started !== epoch) { again = true; return; }
+  const settle = () => {
+    if (started !== epoch) return;
+    if (user) auth.setKey(key);
+    password = null;
+  };
+  if (locked >= 0) settle(); // 新しいパスワードは、クラウドに書けてから確定する
   auth.setEmail(email);
   switchOwner(email, user, first);
 
@@ -163,10 +244,25 @@ async function syncOnce(token) {
     notify();
   }
 
-  if (!files.length) await drive.create(token, user, merged);
-  else if (!sameData(merged, remotes[0])) await drive.update(token, files[0].id, merged);
-  // 2台で同時に初回保存すると2つできるため、統合し終えた余分を片付ける
-  for (const f of files.slice(1)) await drive.remove(token, f.id);
+  // 暗号化していないファイルは、上書きすると前の版に中身が残るので、新しく作ってから消す
+  const keep = user ? locked : 0;
+  // 管理者が初期化できるように、データの鍵を管理者用にも包んでおく
+  const wrap = Boolean(user && admin) && admin.user !== user && head.admin?.id !== admin.id;
+  const body = async () => (user ? vault.encrypt(wrap ? { ...head, admin: await vault.wrapForAdmin(admin, key) } : head, key, merged) : merged);
+  if (!files[keep]) {
+    await drive.create(token, user, await body());
+    settle();
+  } else if (wrap || !sameData(merged, remotes[keep])) await drive.update(token, files[keep].id, await body());
+  // 2台で同時に初回保存すると2つできるため、統合し終えた余分も片付ける
+  for (const f of files) if (f !== files[keep]) await drive.remove(token, f.id);
+
+  // 最初にパスワードを付けた人が管理者になる。管理者のデータが作り直された時は、管理者の鍵も作り直す
+  if (user && (!admin || (admin.user === user && keep < 0))) {
+    await drive.createAdmin(token, await vault.newAdmin(user, key));
+    if (admin) await drive.remove(token, admin.fileId);
+    admin = null; // 次の同期で読む
+    again = true;
+  }
 
   if (sent === revision && started === epoch) localStorage.removeItem(dirtyKey(owner));
   else again = true;
@@ -196,6 +292,7 @@ export async function sync() {
   } catch (e) {
     running = false;
     if (e instanceof UserRequired) return setStatus('user');
+    if (e instanceof PasswordRequired) return setStatus('password', e.message);
     console.error(e);
     if (e.status === 401) {
       auth.clearToken();
@@ -208,6 +305,37 @@ export async function sync() {
   }
 }
 
+export const getAdmin = () => admin?.user ?? '';
+
+/** パスワードを付け直す。自分のものか、管理者なら他の人のものも。今使っている端末は、そのまま使える */
+export async function changePassword(user, newPassword) {
+  if (running) throw new Error('同期中です。少し待ってから、もう一度お試しください。');
+  const token = auth.getToken();
+  if (!token) throw new Error('Googleに再接続してから、もう一度お試しください。');
+  running = true;
+  setStatus('syncing');
+  try {
+    const { files } = await drive.listFiles(token);
+    let count = 0;
+    for (const f of files.filter((x) => x.user === user)) {
+      const raw = await drive.download(token, f.id);
+      if (!vault.isEncrypted(raw)) continue;
+      const key = user === auth.getUser() ? auth.getKey() : await vault.unwrapAsAdmin(admin, auth.getKey(), raw);
+      if (!key) throw new Error(`「${user}」は、パスワードを付けてからまだ同期していないため、初期化できません。`);
+      await drive.update(token, f.id, { ...raw, ...await vault.lock(key, newPassword) });
+      count += 1;
+    }
+    if (!count) throw new Error(`「${user}」には、まだパスワードがありません。`);
+  } catch (e) {
+    if (e.status || e instanceof TypeError) throw new Error('保存できませんでした。しばらくしてから、もう一度お試しください。');
+    throw e;
+  } finally {
+    running = false;
+    setStatus('idle');
+    sync();
+  }
+}
+
 /** この端末からログアウトし、端末内の控えも消す（クラウドのデータは残る） */
 export function logout() {
   for (const k of Object.keys(localStorage)) if (k.startsWith(dataKey('')) || k.startsWith(dirtyKey(''))) localStorage.removeItem(k);
@@ -215,6 +343,9 @@ export function logout() {
   owner = GUEST;
   data = load(GUEST);
   users = [];
+  admin = null;
   held = false;
+  password = null;
+  epoch += 1;
   setStatus('login');
 }

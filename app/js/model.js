@@ -186,3 +186,6 @@ export function parseUser(input) {
   if (/[\p{Cc}/\\|]/u.test(user)) return { error: 'ユーザー名に「/」「\\」「|」は使えません。' };
   return { user };
 }
+
+/** 同じ Google アカウントの人はファイルを手に入れられるので、短いパスワードは断る */
+export const passwordError = (s) => (s.normalize('NFC').length < 8 ? 'パスワードは8文字以上にしてください。' : '');

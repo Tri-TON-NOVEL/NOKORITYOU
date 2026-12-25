@@ -136,7 +136,12 @@
     <h2 id="settingsTitle">設定</h2>
     <label>ユーザー名<input name="user" maxlength="30" autocomplete="off" list="users"></label>
     <datalist id="users"></datalist>
-    <p class="hint">クラウドにこの名前で保存します。他の端末でも同じ名前にすると、同じ内容が見られます。</p>
+    <label>パスワード（8文字以上）<input name="password" type="password" autocomplete="current-password"></label>
+    <p class="hint">他の端末でも、同じ名前とパスワードにすると同じ内容が見られます。クラウドのデータはパスワードで暗号化します。忘れた時は、管理者（最初にパスワードを付けた人）が初期化できます。<strong>管理者のパスワードは、忘れると誰にも戻せません。</strong></p>
+    <details id="members" hidden><summary>パスワードの変更・初期化</summary>
+      <p class="hint" id="memberHint"></p>
+      <ul class="members" id="memberList"></ul>
+    </details>
     <label>クライアントID<input name="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx.apps.googleusercontent.com"></label>
     <p class="hint">英語学習アプリと同じIDを使えます。</p>
     <div id="shareBox" class="hint" hidden>他の端末では、このリンクを開くとIDの入力を省けます。<button type="button" class="btn small" id="copyShare">他の端末用のリンクをコピー</button></div>
@@ -146,6 +151,25 @@
       <button type="button" class="btn" id="settingsCancel">閉じる</button>
       <button type="submit" class="btn primary">保存してログイン</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="newPassword" aria-labelledby="newPasswordText">
+  <form method="dialog">
+    <p id="newPasswordText"></p>
+    <label>パスワード（もう一度）<input type="password" autocomplete="new-password"></label>
+    <p class="hint">最初にパスワードを付けた人が管理者です。管理者のパスワードは、忘れると誰にも戻せないので、必ず控えておいてください。</p>
+    <div class="actions"><span class="gap"></span><button type="button" class="btn" id="newPasswordCancel">やめる</button><button class="btn primary" value="yes">決定</button></div>
+  </form>
+</dialog>
+
+<dialog id="reset" aria-labelledby="resetText">
+  <form id="resetForm" method="dialog">
+    <p id="resetText"></p>
+    <label>新しいパスワード（8文字以上）<input name="first" type="password" autocomplete="new-password"></label>
+    <label>もう一度<input name="second" type="password" autocomplete="new-password"></label>
+    <p class="hint" id="resetMsg" role="status"></p>
+    <div class="actions"><span class="gap"></span><button type="button" class="btn" id="resetCancel">やめる</button><button type="submit" class="btn primary">決定</button></div>
   </form>
 </dialog>
 

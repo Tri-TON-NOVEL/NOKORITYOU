@@ -1,13 +1,18 @@
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json.Nodes;
 
 namespace Nokori.Core;
 
-/// <summary>Asking=更新を取り込むか尋ねている、Held=「更新しない」を選んだ、UserRequired=ユーザー名の設定が必要</summary>
-public enum SyncState { Idle, Unconfigured, LoginRequired, UserRequired, Syncing, Asking, Held, Saved, Offline, Error }
+/// <summary>
+/// Asking=更新を取り込むか尋ねている、Held=「更新しない」を選んだ、UserRequired=ユーザー名の設定が必要、
+/// Confirming=新しいパスワードの確認中、PasswordRequired=パスワードの入力が必要
+/// </summary>
+public enum SyncState { Idle, Unconfigured, LoginRequired, UserRequired, PasswordRequired, Syncing, Asking, Confirming, Held, Saved, Offline, Error }
 
 sealed class UserRequiredException : Exception;
+sealed class PasswordRequiredException(string message) : Exception(message);
 
 /// <summary>端末内の控えと、クラウドとの同期。画面のスレッドからだけ使う</summary>
 public sealed class Store
@@ -29,7 +34,16 @@ public sealed class Store
     public SyncState State { get; private set; } = SyncState.Idle;
     public string Detail { get; private set; } = "";
     public DateTime SavedAt { get; private set; }
+    string password = ""; // 設定画面で入力され、まだ確かめていないパスワード
+    bool confirmed;       // 新しいパスワードを、もう一度入力して確かめた
+    JsonNode? admin;      // 管理者の情報（クラウドの控え）
+    string? adminFile;
+
     public event Action? Changed;
+    /// <summary>新しいパスワードをもう一度入力してもらう。名前を受け取り、入力か null を返す</summary>
+    public Func<string, Task<string?>> ConfirmPassword { get; set; } = _ => Task.FromResult<string?>(null);
+    /// <summary>管理者のユーザー名</summary>
+    public string Admin => (string?)admin?["user"] ?? "";
     /// <summary>クラウドに保存データのあるユーザー名</summary>
     public string[] Users { get; private set; } = [];
     /// <summary>他の端末の更新を取り込むか尋ねる。件数を受け取る</summary>
@@ -53,13 +67,20 @@ public sealed class Store
         return files.HasData(OwnerOf(email, user)) ? OwnerOf(email, user) : email;
     }
 
-    /// <summary>ユーザー名を登録・切り替える。続けて SyncAsync を呼ぶ</summary>
-    public void SetUser(string user)
+    /// <summary>ユーザー名とパスワードを登録・切り替える（パスワードが空なら、今の鍵のまま）。続けて SyncAsync を呼ぶ</summary>
+    public void SetUser(string user, string newPassword)
     {
-        if (user == Auth.Account.User) return;
-        Auth.Account.User = user;
-        Auth.Save();
+        var (change, now) = (user != Auth.Account.User, Auth.Account.User);
+        if (!change && newPassword == "") return;
+        if (change && now != "" && IsDirty)
+            throw new InvalidDataException($"「{now}」に、クラウドへ未保存の変更があります。同期してから切り替えてください。");
         epoch++;
+        password = newPassword;
+        confirmed = false;
+        if (!change) return;
+        if (now != "") files.DeleteData(owner); // 前の人の内容が、パスワードなしで見えないようにする
+        (Auth.Account.User, Auth.Account.Key) = (user, "");
+        Auth.Save();
         owner = ResolveOwner();
         Items = files.LoadData(owner);
         held = false;
@@ -122,6 +143,7 @@ public sealed class Store
             Set(held ? SyncState.Held : SyncState.Saved);
         }
         catch (UserRequiredException) { Set(SyncState.UserRequired); }
+        catch (PasswordRequiredException e) { Set(SyncState.PasswordRequired, e.Message); }
         catch (LoginRequiredException) { Set(SyncState.LoginRequired); }
         catch (LoginFailedException e) { Set(SyncState.Error, e.Message); }
         catch (HttpRequestException e) when (e.StatusCode is null) { Set(SyncState.Offline); }
@@ -140,7 +162,12 @@ public sealed class Store
         var token = Auth.GetAccessToken();
         var (started, user) = (epoch, Auth.Account.User);
         var email = await drive.EmailAsync(token, ct);
-        var all = await drive.ListAsync(token, ct);
+        var (all, adminId) = await drive.ListAsync(token, ct);
+        if (adminId != adminFile) // 変わらないので、一度読んだら使い回す
+        {
+            admin = adminId is null ? null : Vault.ParseFile(await drive.DownloadAsync(token, adminId, ct));
+            adminFile = adminId;
+        }
         if (started != epoch) { again = true; return; }
 
         Users = [.. all.Select(f => f.User).Where(u => u != "").Distinct().Order(StringComparer.Ordinal)];
@@ -148,11 +175,44 @@ public sealed class Store
         // 最初に登録した人が、名前のないデータを引き継ぐ
         var first = user != "" && Users.Length == 0;
         var ids = all.Where(f => f.User == (first ? "" : user)).Select(f => f.Id).ToList();
-        if (first) foreach (var id in ids) await drive.RenameAsync(token, id, user, ct);
+        if (user != "" && password == "" && Auth.Account.Key == "") throw new PasswordRequiredException("パスワードを設定してください");
 
-        var remotes = new List<List<Item>>();
-        foreach (var id in ids) remotes.Add(Model.Parse(await drive.DownloadAsync(token, id, ct)));
+        var raws = new List<JsonNode>();
+        foreach (var id in ids) raws.Add(Vault.ParseFile(await drive.DownloadAsync(token, id, ct)));
+        var locked = raws.FindIndex(Vault.IsEncrypted); // 今後使うファイル。なければ -1
         if (started != epoch) { again = true; return; }
+        if (password != "" && !confirmed && locked < 0)
+        {
+            Set(SyncState.Confirming);
+            var typed = await ConfirmPassword(user);
+            if (started != epoch) { again = true; return; }
+            confirmed = typed == password;
+            if (!confirmed)
+            {
+                password = "";
+                throw new PasswordRequiredException(typed is null ? "パスワードを設定してください" : "もう一度入力したパスワードが違います");
+            }
+            Set(SyncState.Syncing);
+            again = true; // 確かめている間に他の端末が登録したかもしれないので、読み直す
+            return;
+        }
+        List<List<Item>> remotes;
+        JsonNode? head;
+        string key;
+        try { (remotes, head, key) = await OpenAsync(raws, user); }
+        catch (PasswordRequiredException) when (started == epoch) { password = ""; throw; }
+        if (started != epoch) { again = true; return; }
+        if (first) foreach (var id in ids) await drive.RenameAsync(token, id, user, ct);
+        if (started != epoch) { again = true; return; }
+        void Settle()
+        {
+            if (started != epoch) return;
+            password = "";
+            if (Auth.Account.Key == key) return;
+            Auth.Account.Key = key;
+            Auth.Save();
+        }
+        if (locked >= 0) Settle(); // 新しいパスワードは、クラウドに書けてから確定する
         SwitchOwner(email, user, first);
 
         // 読み込み中に編集されていても、ここで最新の手元データと統合する
@@ -180,12 +240,85 @@ public sealed class Store
         }
 
         var text = Model.Serialize(merged);
-        if (ids.Count == 0) await drive.CreateAsync(token, user, text, ct);
-        else if (text != Model.Serialize(remotes[0])) await drive.UpdateAsync(token, ids[0], text, ct);
-        foreach (var id in ids.Skip(1)) await drive.DeleteAsync(token, id, ct);
+        // 暗号化していないファイルは、上書きすると前の版に中身が残るので、新しく作ってから消す
+        var keep = user != "" ? locked : ids.Count > 0 ? 0 : -1;
+        // 管理者が初期化できるように、データの鍵を管理者用にも包んでおく
+        var wrap = user != "" && admin is not null && Admin != user && (string?)head!["admin"]?["id"] != (string?)admin["id"];
+        if (wrap) head!["admin"] = Vault.WrapForAdmin(admin!, key);
+        string Body() => user == "" ? text : Vault.Encrypt(head!, key, text);
+        if (keep < 0)
+        {
+            await drive.CreateAsync(token, user, Body(), ct);
+            Settle();
+        }
+        else if (wrap || text != Model.Serialize(remotes[keep])) await drive.UpdateAsync(token, ids[keep], Body(), ct);
+        for (var i = 0; i < ids.Count; i++) if (i != keep) await drive.DeleteAsync(token, ids[i], ct);
+
+        // 最初にパスワードを付けた人が管理者になる。管理者のデータが作り直された時は、管理者の鍵も作り直す
+        if (user != "" && (admin is null || (Admin == user && keep < 0)))
+        {
+            await drive.CreateAdminAsync(token, await Task.Run(() => Vault.NewAdmin(user, key)), ct);
+            if (adminFile is not null) await drive.DeleteAsync(token, adminFile, ct);
+            (admin, adminFile) = (null, null); // 次の同期で読む
+            again = true;
+        }
 
         if (sent == revision && started == epoch) files.SetDirty(owner, false);
         else again = true;
+    }
+
+    /// <summary>保存ファイルの中身を読む。読めない暗号のファイルが1つでもあれば、書き込まずに止める</summary>
+    async Task<(List<List<Item>>, JsonNode? Head, string Key)> OpenAsync(List<JsonNode> raws, string user)
+    {
+        var (datas, pass, saved) = (new List<List<Item>>(), password, Auth.Account.Key);
+        JsonNode? head = null; // 使い続けるファイルの、鍵を包んだ部分
+        var key = "";
+        foreach (var raw in raws)
+        {
+            if (!Vault.IsEncrypted(raw)) { datas.Add(Model.Parse(raw.ToJsonString())); continue; }
+            var k = pass != "" ? await Task.Run(() => Vault.Unlock(raw, pass)) : saved;
+            if (string.IsNullOrEmpty(k) || Vault.Decrypt(raw, k) is not { } plain)
+                throw new PasswordRequiredException(pass != "" ? $"「{user}」のパスワードが違います" : "パスワードを入力してください");
+            datas.Add(Model.Parse(plain));
+            if (head is null) (head, key) = (raw, k);
+        }
+        if (user != "" && head is null)
+        {
+            if (pass == "") throw new PasswordRequiredException("パスワードを設定してください");
+            key = Vault.NewKey();
+            head = await Task.Run(() => Vault.Lock(key, pass));
+        }
+        return (datas, head, key);
+    }
+
+    /// <summary>パスワードを付け直す。自分のものか、管理者なら他の人のものも。今使っている端末は、そのまま使える</summary>
+    public async Task ChangePasswordAsync(string user, string newPassword)
+    {
+        if (running is { IsCompleted: false }) throw new InvalidDataException("同期中です。少し待ってから、もう一度お試しください。");
+        var work = ChangeAsync(user, newPassword);
+        running = work;
+        try { await work; }
+        catch (LoginRequiredException) { throw new InvalidDataException("Googleに再接続してから、もう一度お試しください。"); }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+            throw new InvalidDataException("保存できませんでした。しばらくしてから、もう一度お試しください。");
+        }
+        finally { _ = SyncAsync(); }
+    }
+
+    async Task ChangeAsync(string user, string newPassword)
+    {
+        var (token, ct, count) = (Auth.GetAccessToken(), CancellationToken.None, 0);
+        foreach (var f in (await drive.ListAsync(token, ct)).Files.Where(f => f.User == user))
+        {
+            var raw = Vault.ParseFile(await drive.DownloadAsync(token, f.Id, ct));
+            if (!Vault.IsEncrypted(raw)) continue;
+            var key = user == Auth.Account.User ? Auth.Account.Key : admin is null ? null : Vault.UnwrapAsAdmin(admin, Auth.Account.Key, raw);
+            if (string.IsNullOrEmpty(key)) throw new InvalidDataException($"「{user}」は、パスワードを付けてからまだ同期していないため、初期化できません。");
+            await drive.UpdateAsync(token, f.Id, await Task.Run(() => Vault.ChangePassword(raw, key, newPassword)), ct);
+            count++;
+        }
+        if (count == 0) throw new InvalidDataException($"「{user}」には、まだパスワードがありません。");
     }
 
     /// <summary>取り込むと、この端末で変わる項目の数</summary>
@@ -229,6 +362,8 @@ public sealed class Store
         owner = Guest;
         Items = files.LoadData(Guest);
         Users = [];
+        (admin, adminFile, password) = (null, null, "");
+        epoch++;
         held = false;
         Set(SyncState.LoginRequired);
     }

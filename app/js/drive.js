@@ -4,6 +4,7 @@ const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 // ファイル名にユーザー名を入れる。登録前のデータは nokori-data.json
 const fileName = (user) => (user ? `nokori-data-${user}.json` : 'nokori-data.json');
 const FILE = /^nokori-data(?:-(.+))?\.json$/;
+const ADMIN = 'nokori-admin.json'; // 管理者の情報（vault.js の newAdmin）
 
 export class DriveError extends Error {
   constructor(status, detail) {
@@ -30,15 +31,18 @@ export async function getAccountEmail(token) {
   return r.user.emailAddress;
 }
 
-/** 全ユーザーの保存ファイル [{ id, user }]。登録前のデータは user が空 */
+/** 全ユーザーの保存ファイル [{ id, user }] と、管理者の情報のファイルID。登録前のデータは user が空 */
 export async function listFiles(token) {
   const q = new URLSearchParams({
-    spaces: 'appDataFolder', q: "name contains 'nokori-data'", orderBy: 'createdTime', pageSize: '1000', fields: 'files(id,name)',
+    spaces: 'appDataFolder', q: "name contains 'nokori-'", orderBy: 'createdTime', pageSize: '1000', fields: 'files(id,name)',
   });
-  return (await (await call(token, `${API}/files?${q}`)).json()).files
-    .map((f) => ({ id: f.id, name: FILE.exec(f.name) }))
-    .filter((f) => f.name)
-    .map((f) => ({ id: f.id, user: f.name[1] ?? '' }));
+  const { files } = await (await call(token, `${API}/files?${q}`)).json();
+  return {
+    files: files.map((f) => ({ id: f.id, name: FILE.exec(f.name) }))
+      .filter((f) => f.name)
+      .map((f) => ({ id: f.id, user: f.name[1] ?? '' })),
+    adminId: files.find((f) => f.name === ADMIN)?.id,
+  };
 }
 
 export const rename = (token, id, user) =>
@@ -56,10 +60,13 @@ export function update(token, id, data) {
   });
 }
 
-export function create(token, user, data) {
+export const create = (token, user, data) => createFile(token, fileName(user), data);
+export const createAdmin = (token, data) => createFile(token, ADMIN, data);
+
+function createFile(token, name, data) {
   const b = `nokori-${crypto.randomUUID()}`;
   const part = (x) => `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(x)}\r\n`;
-  const body = `${part({ name: fileName(user), parents: ['appDataFolder'] })}${part(data)}--${b}--`;
+  const body = `${part({ name, parents: ['appDataFolder'] })}${part(data)}--${b}--`;
   return call(token, `${UPLOAD}/files?uploadType=multipart`, {
     method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body, keepalive: keepalive(body),
   });

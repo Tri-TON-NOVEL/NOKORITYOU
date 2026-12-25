@@ -24,6 +24,7 @@ public sealed class Credentials
     public string ClientSecret { get; set; } = "";
     public string Email { get; set; } = "";
     public string User { get; set; } = ""; // クラウドの保存データにつける名前
+    public string Key { get; set; } = ""; // データの鍵（Vault）。一度パスワードを入力すれば、次からは聞かない
     // 約1時間有効
     public string AccessToken { get; set; } = "";
     public DateTime ExpiresAt { get; set; }
@@ -63,6 +64,10 @@ public static partial class ClientFile
         if (s.Any(c => char.IsControl(c) || c is '/' or '\\' or '|')) throw new InvalidDataException("ユーザー名に「/」「\\」「|」は使えません。");
         return s;
     }
+
+    /// <summary>同じ Google アカウントの人はファイルを手に入れられるので、短いパスワードは断る</summary>
+    public static string ParsePassword(string s) =>
+        s.Normalize().Length >= 8 ? s : throw new InvalidDataException("パスワードは8文字以上にしてください。");
 
     static string Clean(string s) => s.Trim().Trim('\'', '"', '「', '」', ' ');
 }

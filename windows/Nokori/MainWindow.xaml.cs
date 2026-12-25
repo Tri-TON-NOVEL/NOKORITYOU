@@ -103,11 +103,14 @@ public partial class MainWindow : Window
         InitializeComponent();
         PaceBox.ItemsSource = new[] { 0, 0.5, 1, 2, 3, 4, 5 };
         store.Changed += Render;
-        store.ConfirmUpdate = count =>
+        // 予定の編集中などに見つかった時は、その画面の手前に出す
+        Window Front() => Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
+        store.ConfirmUpdate = count => Task.FromResult(new UpdateWindow(count) { Owner = Front() }.ShowDialog() == true);
+        store.ConfirmPassword = user =>
         {
-            // 予定の編集中などに見つかった時は、その画面の手前に出す
-            var front = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
-            return Task.FromResult(new UpdateWindow(count) { Owner = front }.ShowDialog() == true);
+            var w = new PasswordWindow($"「{user}」に新しくパスワードを付けます。確認のため、もう一度入力してください。\n\n"
+                + "最初にパスワードを付けた人が管理者です。管理者のパスワードは、忘れると誰にも戻せないので、必ず控えておいてください。") { Owner = Front() };
+            return Task.FromResult(w.ShowDialog() == true ? w.Password : null);
         };
         undoTimer.Tick += (_, _) => HideUndo();
         dayTimer.Tick += (_, _) => Tick();
@@ -287,6 +290,8 @@ public partial class MainWindow : Window
             SyncState.Unconfigured => "このPCだけに保存しています。「設定」からGoogleと連携できます",
             SyncState.LoginRequired => known ? "Googleへの再接続が必要です" : "このPCだけに保存しています",
             SyncState.UserRequired => "ユーザー名を設定してください",
+            SyncState.PasswordRequired => store.Detail,
+            SyncState.Confirming => "新しいパスワードの確認中",
             SyncState.Asking => "他の端末で更新があります",
             SyncState.Held => "他の端末の更新を、まだ反映していません",
             SyncState.Syncing => "同期中…",
@@ -296,13 +301,14 @@ public partial class MainWindow : Window
             _ => "",
         };
         SyncButton.Visibility = Show(login is not null || store.State is not (SyncState.Unconfigured or SyncState.Idle));
-        var idle = store.State is not (SyncState.Syncing or SyncState.Asking);
+        var idle = store.State is not (SyncState.Syncing or SyncState.Asking or SyncState.Confirming);
         UserText.Text = store.Auth.Account.User is { Length: > 0 } user ? $"{user} さん" : "";
         SyncButton.IsEnabled = login is not null || idle;
         SyncButton.Content = login is not null ? "やめる" : store.State switch
         {
             SyncState.LoginRequired => known ? "再接続" : "Googleでログイン",
             SyncState.UserRequired => "設定する",
+            SyncState.PasswordRequired => "入力する",
             SyncState.Held => "更新",
             _ => "今すぐ同期",
         };
@@ -437,7 +443,7 @@ public partial class MainWindow : Window
     {
         if (login is not null) { canceled = true; login.Cancel(); }
         else if (store.State == SyncState.LoginRequired) _ = LoginAsync();
-        else if (store.State == SyncState.UserRequired) Settings_Click(s, e);
+        else if (store.State is SyncState.UserRequired or SyncState.PasswordRequired) Settings_Click(s, e);
         else if (store.State == SyncState.Held) _ = store.AdoptAsync();
         else SyncNow();
     }

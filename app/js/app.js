@@ -1,4 +1,4 @@
-import { movePin, parseUser, timeLeft, togglePin, view } from './model.js';
+import { movePin, parseUser, passwordError, timeLeft, togglePin, view } from './model.js';
 import { PREFS, calendar, dayoffId, parseHolidayCsv, toNum, toStr, weekdayOf } from './workdays.js';
 import { parseClientId } from './clientid.js';
 import * as auth from './auth.js';
@@ -236,7 +236,9 @@ const STATUS = {
   error: (s) => `同期できませんでした。${s.detail}`,
   ask: () => '他の端末で更新があります',
   held: () => '他の端末の更新を、まだ反映していません',
+  confirm: () => '新しいパスワードの確認中',
   user: () => 'ユーザー名を設定してください',
+  password: (s) => s.detail,
   login: () => (auth.getEmail() ? 'Googleへの再接続が必要です' : 'この端末だけに保存しています'),
   unconfigured: () => 'この端末だけに保存しています',
 };
@@ -288,8 +290,8 @@ function render() {
   $('status').textContent = STATUS[s.kind](s);
   $('syncBtn').hidden = s.kind === 'unconfigured' || s.kind === 'idle';
   $('user').textContent = auth.getUser() && `${auth.getUser()} さん`;
-  $('syncBtn').disabled = s.kind === 'syncing' || s.kind === 'ask';
-  $('syncBtn').textContent = { login: auth.getEmail() ? '再接続' : 'Googleでログイン', held: '更新', user: '設定する' }[s.kind] ?? '今すぐ同期';
+  $('syncBtn').disabled = ['syncing', 'ask', 'confirm'].includes(s.kind);
+  $('syncBtn').textContent = { login: auth.getEmail() ? '再接続' : 'Googleでログイン', held: '更新', user: '設定する', password: '入力する' }[s.kind] ?? '今すぐ同期';
   $('logout').hidden = !auth.getEmail();
   $('logout').disabled = $('syncBtn').disabled;
   $('logout').title = auth.getEmail() ?? '';
@@ -533,7 +535,7 @@ async function login() {
 
 $('syncBtn').addEventListener('click', () => {
   notice('');
-  ({ login, held: store.adopt, user: () => openSettings() }[store.getStatus().kind] ?? store.sync)();
+  ({ login, held: store.adopt, user: () => openSettings(), password: () => openSettings() }[store.getStatus().kind] ?? store.sync)();
 });
 $('logout').addEventListener('click', () => {
   const msg = store.hasUnsaved()
@@ -549,11 +551,68 @@ function openSettings(id = auth.getClientId()) {
   auth.prepare().catch(() => {});
   settingsForm.elements.clientId.value = id;
   settingsForm.elements.user.value = auth.getUser();
+  settingsForm.elements.password.value = '';
+  settingsForm.elements.password.placeholder = auth.getKey() ? '入力済み' : '';
+  renderMembers();
   $('users').replaceChildren(...store.getUsers().map((value) => Object.assign(el('option'), { value })));
   $('shareBox').hidden = !auth.isConfigured();
   $('settingsMsg').textContent = '';
   if (!settings.open) settings.showModal();
 }
+
+/** 自分のパスワードの変更と、管理者による他の人の初期化 */
+function renderMembers() {
+  const me = auth.getUser();
+  const admin = store.getAdmin();
+  const ready = Boolean(me && auth.getKey() && auth.getToken() && admin);
+  $('members').hidden = !ready;
+  if (!ready) return;
+  $('memberHint').textContent = me === admin
+    ? 'あなたは管理者です。パスワードを忘れた人の代わりに、新しいパスワードを付けられます。データは残ります。'
+    : `パスワードを忘れた時は、管理者の「${admin}」さんが初期化できます。`;
+  const names = me === admin ? [me, ...store.getUsers().filter((u) => u !== me)] : [me];
+  $('memberList').replaceChildren(...names.map((user) => {
+    const b = el('button', 'btn small', user === me ? '変更' : '初期化');
+    b.type = 'button';
+    b.setAttribute('aria-label', `${user}のパスワードを${b.textContent}`);
+    b.addEventListener('click', () => openReset(user));
+    return el('li', '', el('span', '', user + (user === admin ? '（管理者）' : '')), b);
+  }));
+}
+
+const resetForm = $('resetForm');
+let resetUser = '';
+
+function openReset(user) {
+  resetUser = user;
+  resetForm.reset();
+  $('resetMsg').textContent = '';
+  $('resetText').textContent = `「${user}」の新しいパスワードを決めます。${user === auth.getUser() ? '' : '決めたパスワードを本人に伝えてください。'}`;
+  $('reset').showModal();
+}
+
+$('resetCancel').addEventListener('click', () => $('reset').close());
+resetForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { first, second } = resetForm.elements;
+  const error = passwordError(first.value) || (first.value !== second.value ? '2つのパスワードが違います。' : '');
+  if (error) {
+    $('resetMsg').textContent = error;
+    return;
+  }
+  const ok = resetForm.querySelector('[type=submit]');
+  ok.disabled = true;
+  try {
+    await store.changePassword(resetUser, first.value);
+    resetForm.reset();
+    $('reset').close();
+    $('settingsMsg').textContent = `「${resetUser}」のパスワードを変えました。`;
+  } catch (err) {
+    $('resetMsg').textContent = err.message;
+  } finally {
+    ok.disabled = false;
+  }
+});
 
 async function copy(text) {
   try {
@@ -576,8 +635,21 @@ settingsForm.addEventListener('submit', (e) => {
     settingsForm.elements[error ? 'clientId' : 'user'].focus();
     return;
   }
+  // 同じ名前で入力済みなら、パスワードは空のままでよい
+  const { password } = settingsForm.elements;
+  const bad = (password.value || name.user !== auth.getUser() || !auth.getKey()) && passwordError(password.value);
+  if (bad) {
+    $('settingsMsg').textContent = bad;
+    password.focus();
+    return;
+  }
+  try {
+    store.setUser(name.user, password.value);
+  } catch (err) {
+    $('settingsMsg').textContent = err.message;
+    return;
+  }
   auth.setClientId(id);
-  store.setUser(name.user);
   if (!auth.getToken()) {
     login();
     return;
@@ -604,6 +676,22 @@ function askUpdate(count) {
   d.showModal();
   return new Promise((resolve) => {
     d.addEventListener('close', () => resolve(d.returnValue === 'yes'), { once: true });
+  });
+}
+
+/** 新しいパスワードの打ち間違いを防ぐため、もう一度入力してもらう。やめたら null */
+function askPassword(user) {
+  const d = $('newPassword');
+  const input = d.querySelector('input');
+  $('newPasswordText').textContent = `「${user}」に新しくパスワードを付けます。確認のため、もう一度入力してください。`;
+  input.value = '';
+  d.returnValue = '';
+  d.showModal();
+  return new Promise((resolve) => {
+    d.addEventListener('close', () => {
+      resolve(d.returnValue === 'yes' ? input.value : null);
+      input.value = '';
+    }, { once: true });
   });
 }
 
@@ -654,7 +742,8 @@ setInterval(() => {
 }, 10000);
 
 showTab(localStorage.getItem('nokori.tab') === 'memo' ? 'memo' : 'schedule');
-store.init(render, askUpdate);
+$('newPasswordCancel').addEventListener('click', () => $('newPassword').close());
+store.init(render, askUpdate, askPassword);
 if (auth.isConfigured()) auth.prepare().catch(() => {}); // 失敗は押した時に知らせる
 else notice('Googleとの連携が未設定です。「設定」から連携すると、クラウドに保存して他の端末でも使えます。');
 render();

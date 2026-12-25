@@ -5,7 +5,15 @@
     <TextBlock Text="設定" Style="{StaticResource H2}"/>
     <Label Target="{Binding ElementName=UserBox}" Content="ユーザー名" Padding="0,14,0,4"/>
     <ComboBox x:Name="UserBox" IsEditable="True" HorizontalAlignment="Stretch"/>
-    <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" TextWrapping="Wrap" Text="クラウドにこの名前で保存します。他の端末でも同じ名前にすると、同じ内容が見られます。"/>
+    <Label x:Name="PasswordLabel" Target="{Binding ElementName=PasswordBox}" Content="パスワード（8文字以上）" Padding="0,14,0,4"/>
+    <PasswordBox x:Name="PasswordBox"/>
+    <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" TextWrapping="Wrap" Text="他の端末でも、同じ名前とパスワードにすると同じ内容が見られます。クラウドのデータはパスワードで暗号化します。忘れた時は、管理者（最初にパスワードを付けた人）が初期化できます。管理者のパスワードは、忘れると誰にも戻せません。"/>
+    <Expander x:Name="MemberBox" Header="パスワードの変更・初期化" Margin="0,12,0,0">
+      <StackPanel>
+        <TextBlock x:Name="MemberHint" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+        <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="MemberList"/></ScrollViewer>
+      </StackPanel>
+    </Expander>
     <Label Target="{Binding ElementName=IdBox}" Content="デスクトップ クライアントID" Padding="0,14,0,4"/>
     <TextBox x:Name="IdBox"/>
     <Label Target="{Binding ElementName=SecretBox}" Content="クライアント シークレット" Padding="0,14,0,4"/>

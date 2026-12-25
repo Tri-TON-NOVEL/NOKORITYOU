@@ -14,6 +14,8 @@ public sealed partial class Drive(HttpClient http, Endpoints ep)
 {
     static string FileName(string user) => user == "" ? "nokori-data.json" : $"nokori-data-{user}.json";
 
+    const string AdminName = "nokori-admin.json"; // 管理者の情報（Vault.NewAdmin）
+
     [GeneratedRegex(@"^nokori-data(?:-(.+))?\.json$")]
     private static partial Regex FilePattern();
 
@@ -35,13 +37,14 @@ public sealed partial class Drive(HttpClient http, Endpoints ep)
     public async Task<string> EmailAsync(string token, CancellationToken ct) =>
         JsonNode.Parse(await CallAsync(token, HttpMethod.Get, $"{ep.Api}/about?fields=user(emailAddress)", null, ct))!["user"]!["emailAddress"]!.ToString();
 
-    /// <summary>全ユーザーの保存ファイル</summary>
-    public async Task<List<CloudFile>> ListAsync(string token, CancellationToken ct)
+    /// <summary>全ユーザーの保存ファイルと、管理者の情報のファイルID</summary>
+    public async Task<(List<CloudFile> Files, string? AdminId)> ListAsync(string token, CancellationToken ct)
     {
-        var q = Query(new() { ["spaces"] = "appDataFolder", ["q"] = "name contains 'nokori-data'", ["orderBy"] = "createdTime", ["pageSize"] = "1000", ["fields"] = "files(id,name)" });
+        var q = Query(new() { ["spaces"] = "appDataFolder", ["q"] = "name contains 'nokori-'", ["orderBy"] = "createdTime", ["pageSize"] = "1000", ["fields"] = "files(id,name)" });
         var r = JsonNode.Parse(await CallAsync(token, HttpMethod.Get, $"{ep.Api}/files?{q}", null, ct));
-        return [.. r!["files"]!.AsArray().Select(f => (Id: f!["id"]!.ToString(), Name: FilePattern().Match(f["name"]!.ToString())))
-            .Where(f => f.Name.Success).Select(f => new CloudFile(f.Id, f.Name.Groups[1].Value))];
+        var all = r!["files"]!.AsArray().Select(f => (Id: f!["id"]!.ToString(), Name: f["name"]!.ToString())).ToList();
+        return ([.. all.Select(f => (f.Id, Name: FilePattern().Match(f.Name))).Where(f => f.Name.Success).Select(f => new CloudFile(f.Id, f.Name.Groups[1].Value))],
+            all.Find(f => f.Name == AdminName).Id);
     }
 
     public Task RenameAsync(string token, string id, string user, CancellationToken ct) =>
@@ -55,10 +58,13 @@ public sealed partial class Drive(HttpClient http, Endpoints ep)
     public Task UpdateAsync(string token, string id, string data, CancellationToken ct) =>
         CallAsync(token, HttpMethod.Patch, FileUrl(ep.Upload, id) + "?uploadType=media", Json(data), ct);
 
-    public Task CreateAsync(string token, string user, string data, CancellationToken ct) =>
+    public Task CreateAsync(string token, string user, string data, CancellationToken ct) => CreateFileAsync(token, FileName(user), data, ct);
+    public Task CreateAdminAsync(string token, string data, CancellationToken ct) => CreateFileAsync(token, AdminName, data, ct);
+
+    Task CreateFileAsync(string token, string name, string data, CancellationToken ct) =>
         CallAsync(token, HttpMethod.Post, $"{ep.Upload}/files?uploadType=multipart", new MultipartContent("related")
         {
-            Json(new JsonObject { ["name"] = FileName(user), ["parents"] = new JsonArray("appDataFolder") }.ToJsonString()), Json(data),
+            Json(new JsonObject { ["name"] = name, ["parents"] = new JsonArray("appDataFolder") }.ToJsonString()), Json(data),
         }, ct);
 
     public Task DeleteAsync(string token, string id, CancellationToken ct) =>

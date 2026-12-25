@@ -2,6 +2,10 @@
 using Nokori.Core;
 using System.Net.Http;
 
+// アプリの画面と同じく、待った後の続きを1本の流れで順に動かす
+SynchronizationContext.SetSynchronizationContext(new OneThread());
+await Task.Yield();
+
 // ブラウザーの代わり: ログイン画面を開き、転送をたどって戻り先まで行く。その前に、実際のブラウザーがする余計な接続もする
 static async Task Browse(HttpClient h, string url)
 {
@@ -15,6 +19,23 @@ static async Task Browse(HttpClient h, string url)
 
 
 // 画面の確認用: ダミー版アプリの保存場所に、ログイン済みの状態と見本データを作る
+// 使い方: --open 名前 パスワード 。ダミーに今あるデータを開いて題名を出す（Web 版との行き来の確認用）
+if (args is ["--open", var who, var pass])
+{
+    using var h = new HttpClient();
+    var folder = Path.Combine(Path.GetTempPath(), "nokori-open-" + Guid.NewGuid().ToString("N"));
+    var f = new LocalFiles(folder);
+    var au = new Auth(h, Endpoints.Dummy, f, url => _ = Browse(h, url));
+    au.SetClient("123-abc.apps.googleusercontent.com", "dummy-secret");
+    await au.LoginAsync(CancellationToken.None);
+    var st = new Store(f, au, new Drive(h, Endpoints.Dummy));
+    st.ConfirmPassword = _ => Task.FromResult<string?>(pass);
+    st.SetUser(who, pass);
+    await st.SyncAsync();
+    Console.WriteLine($"{st.State} {st.Detail} 管理者:{st.Admin} [{string.Join(",", st.Items.Where(i => !i.Deleted).Select(i => i.Title))}]");
+    Directory.Delete(folder, true);
+    return 0;
+}
 if (args.Contains("--seed"))
 {
     using var h = new HttpClient();
@@ -40,6 +61,9 @@ if (args.Contains("--seed"))
         new Item { Id = "c2", Title = "濃い背景", Date = t.AddDays(4), Stages = [Mark(7, "#1a3a6b")], CreatedAt = 1 },
         new Item { Id = "c3", Title = "文字の色", Date = t.AddDays(5), Stages = [Mark(7, "#c2185b", false)], CreatedAt = 1 },
         new Item { Id = WorkDays.DayoffId(t.AddDays(7)), Type = "dayoff", Date = t.AddDays(7), Kind = "paid" });
+    await st.SyncAsync();
+    st.ConfirmPassword = _ => Task.FromResult<string?>("taro-pass-1");
+    st.SetUser("太郎", "taro-pass-1");
     await st.SyncAsync();
     Console.WriteLine($"{st.State} {st.Items.Count}件");
     return 0;
@@ -176,32 +200,74 @@ try
 }
 finally { Directory.Delete(root, true); }
 
+async Task<bool> Fails(Func<Task> f) { try { await f(); return false; } catch (InvalidDataException) { return true; } }
 async Task<string> Names() => await http.GetStringAsync("http://localhost:5179/__dummy/names");
 string Titles(Store x) => string.Join(",", x.Items.Where(i => !i.Deleted).Select(i => i.Title).Order(StringComparer.Ordinal));
 Item Memo(string id, string title) => new() { Id = id, IsMemo = true, Title = title, CreatedAt = 1 };
 async Task UserTests()
 {
+    const string Taro = "taro-パスワード", Hana = "hana-pass-1";
     await Ctl("reset");
     var (a, b) = (Open("u1"), Open("u2"));
+    a.ConfirmPassword = _ => Task.FromResult<string?>("違う入力");
+    b.ConfirmPassword = _ => Task.FromResult<string?>(Hana);
     await Login(a);
     a.Put(Memo("a", "前から"));
     await a.SyncAsync();
     await Login(b);
     Eq("登録前は名前なしのファイル", await Names(), "nokori-data.json");
-    a.SetUser("太郎");
+    a.SetUser("太郎", Taro);
     Eq("登録した直後も前の内容が見える", Titles(a), "前から");
     await a.SyncAsync();
-    Eq("最初に登録した人が前のデータを引き継ぐ", (await Names(), Titles(a), a.State), ("nokori-data-太郎.json", "前から", SyncState.Saved));
+    Eq("新しいパスワードの打ち間違いは登録しない", (a.State, await Names(), Titles(a)), (SyncState.PasswordRequired, "nokori-data.json", "前から"));
+    a.ConfirmPassword = _ => Task.FromResult<string?>(Taro);
+    a.SetUser("太郎", Taro);
+    await a.SyncAsync();
+    Eq("最初に登録した人が前のデータを引き継ぎ、管理者になる", (await Names(), Titles(a), a.State, a.Admin), ("nokori-data-太郎.json\nnokori-admin.json", "前から", SyncState.Saved, "太郎"));
+    Eq("クラウドの中身は読めない", (await Dump()).Contains("前から"), false);
     await b.SyncAsync();
     Eq("他の端末には名前を求める", (b.State, string.Join(",", b.Users)), (SyncState.UserRequired, "太郎"));
-    b.SetUser("花子");
+    b.SetUser("太郎", "wrong-password");
+    await b.SyncAsync();
+    Eq("違うパスワードでは開けない", (b.State, b.Detail, b.Auth.Account.Key), (SyncState.PasswordRequired, "「太郎」のパスワードが違います", ""));
+    b.SetUser("花子", Hana);
     await b.SyncAsync();
     Eq("別の人には見えない", (Titles(b), b.State), ("", SyncState.Saved));
     b.Put(Memo("h", "花子の用事"));
     await b.SyncAsync();
     await a.SyncAsync();
-    Eq("人ごとに別のファイル", (Titles(a), Titles(b), (await Names()).Split('\n').Length), ("前から", "花子の用事", 2));
-    b.SetUser("太郎");
+    Eq("人ごとに別のファイル", (Titles(a), Titles(b), (await Names()).Split('\n').Length), ("前から", "花子の用事", 3));
+    var d = Open("u3");
+    await Login(d);
+    d.SetUser("花子", Hana);
+    await d.SyncAsync();
+    Eq("他の端末でもパスワードで開ける", Titles(d), "花子の用事");
+    Eq("管理者でない人は、他の人のパスワードを変えられない", await Fails(() => d.ChangePasswordAsync("太郎", "stolen-pass")), true);
+    await a.ChangePasswordAsync("花子", "reset-pass-1");
+    d.Put(Memo("h2", "初期化の後"));
+    await d.SyncAsync();
+    Eq("初期化しても、使っている端末はそのまま使える", d.State, SyncState.Saved);
+    var e1 = Open("u4");
+    await Login(e1);
+    e1.SetUser("花子", Hana);
+    await e1.SyncAsync();
+    Eq("初期化すると、前のパスワードでは開けない", e1.State, SyncState.PasswordRequired);
+    e1.SetUser("花子", "reset-pass-1");
+    await e1.SyncAsync();
+    Eq("初期化したパスワードで、データが残っている", Titles(e1), "初期化の後,花子の用事");
+    await e1.ChangePasswordAsync("花子", Hana);
+    d.Put(d.Items.Single(i => i.Id == "h2") with { Deleted = true });
+    await d.SyncAsync();
+    await b.SyncAsync();
+    b.Put(Memo("dirty", "未保存"));
+    await Ctl("expire");
+    await b.SyncAsync();
+    Eq("未保存の変更があれば切り替えない", Throws(() => b.SetUser("太郎", Taro)), "InvalidDataException");
+    await Login(b);
+    b.Put(b.Items.Single(i => i.Id == "dirty") with { Deleted = true });
+    await b.SyncAsync();
+    await Login(a);
+    b.SetUser("太郎", Taro);
     await b.SyncAsync();
     Eq("同じ名前なら同じ内容", Titles(b), "前から");
 
@@ -235,7 +301,7 @@ async Task UserTests()
     await b.SyncAsync();
     Eq("更新する", (asked, Titles(b).Contains("また追加"), b.State), (1, true, SyncState.Saved));
     var switching = b.SyncAsync();
-    b.SetUser("花子");
+    b.SetUser("花子", Hana);
     await b.SyncAsync();
     await switching;
     Eq("同期中に切り替えても混ざらない", (Titles(b), Titles(a).Contains("花子")), ("花子の用事", false));
@@ -247,3 +313,16 @@ async Task UserTests()
 }
 Console.WriteLine(fail == 0 ? "すべて成功" : $"{fail}件失敗");
 return fail;
+
+sealed class OneThread : SynchronizationContext
+{
+    readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback Run, object? State)> queue = [];
+
+    public OneThread() => new Thread(() =>
+    {
+        SetSynchronizationContext(this);
+        foreach (var (run, state) in queue.GetConsumingEnumerable()) run(state);
+    }) { IsBackground = true }.Start();
+
+    public override void Post(SendOrPostCallback d, object? state) => queue.Add((d, state));
+}
