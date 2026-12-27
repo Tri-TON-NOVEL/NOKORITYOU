@@ -1,4 +1,4 @@
-import { movePin, parseUser, passwordError, timeLeft, togglePin, view } from './model.js';
+import { dueMemos, movePin, parseUser, passwordError, timeLeft, togglePin, view } from './model.js';
 import { PREFS, calendar, dayoffId, parseHolidayCsv, toNum, toStr, weekdayOf } from './workdays.js';
 import { parseClientId } from './clientid.js';
 import * as auth from './auth.js';
@@ -54,6 +54,10 @@ function rowBody(item) {
       else if (left) tag(left, 'left');
       if (item.tentative) tag('暫定', 'tentative');
     }
+    body.append(when);
+  } else if (item.due) {
+    const when = el('span', 'date', fmtDate(item.due));
+    if (!item.done && item.due <= todayText()) when.append(el('span', 'tag expired', item.due === todayText() ? '今日' : '期限経過'));
     body.append(when);
   }
   if (item.note) body.append(el('span', 'note', item.note));
@@ -245,6 +249,7 @@ const STATUS = {
 
 function render() {
   if (drag) return;
+  if (!['idle', 'syncing', 'ask', 'confirm'].includes(store.getStatus().kind)) remind();
   const v = view(store.getData(), baseDate(), nowText());
   // 描き直してもキーボードの位置を保つ
   const { id, check, star: starred } = document.activeElement?.dataset ?? {};
@@ -343,6 +348,8 @@ function openEditor(type, item) {
   $('editorTitle').textContent = item ? `${name}を編集` : `${name}を追加`;
   const schedule = type === 'schedule';
   $('dateField').hidden = !schedule;
+  $('dueField').hidden = schedule;
+  F.due.value = item?.due ?? '';
   F.date.required = schedule;
   F.title.value = item?.title ?? '';
   F.date.value = schedule ? item?.date ?? baseDate() : '';
@@ -387,6 +394,9 @@ form.addEventListener('submit', (e) => {
       return fail(F.on0, '同じ長さの段階があります。違う長さにしてください');
     }
     Object.assign(item, { date: F.date.value, stages, pin }, !F.allDay.checked && { time: F.time.value });
+  } else if (F.due.value) {
+    item.due = F.due.value;
+    if (item.due <= todayText()) told.add(toldKey(item)); // 今入れた本人には、すぐには知らせない
   }
   editor.close();
   return store.save(item);
@@ -672,6 +682,21 @@ function askNew(user) {
   });
 }
 
+// ---- 備忘録の日にちのお知らせ。起動するたびと、開いている間に日にちになった時に出す ----
+const toldKey = (x) => `${x.id}|${x.due}`;
+// アプリの自動更新で読み直した時だけ、知らせた記録を引き継ぐ
+const told = new Set(JSON.parse(sessionStorage.getItem('nokori.told') ?? '[]'));
+sessionStorage.removeItem('nokori.told');
+
+function remind() {
+  if (drag || document.querySelector('dialog[open]')) return; // 入力中などは、終わってから出す
+  const items = dueMemos(store.getData().items, todayText()).filter((x) => !told.has(toldKey(x)));
+  if (!items.length) return;
+  for (const x of items) told.add(toldKey(x));
+  $('remindList').replaceChildren(...items.map((x) => el('li', '', rowBody(x))));
+  $('remind').showModal();
+}
+
 // ---- アプリの更新。新しい版が公開されていたら読み直す ----
 let newVersion = false;
 
@@ -680,6 +705,7 @@ function reloadIfReady() {
   if (!newVersion || drag || selection || store.isSyncing() || document.querySelector('dialog[open]')) return;
   newVersion = false;
   sessionStorage.setItem('nokori.updated', '1');
+  sessionStorage.setItem('nokori.told', JSON.stringify([...told]));
   location.reload();
 }
 
@@ -713,6 +739,7 @@ addEventListener('beforeunload', (e) => {
 let shown = nowText();
 setInterval(() => {
   reloadIfReady();
+  remind(); // 同期が長引いている時や、他の画面を閉じた後は、ここで知らせる
   if (nowText() === shown) return;
   shown = nowText();
   render();

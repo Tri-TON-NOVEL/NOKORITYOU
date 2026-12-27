@@ -1,6 +1,6 @@
 // serve.ps1 を起動して http://localhost:5178/__test/ を開くと実行される
 import { parseClientId } from '/js/clientid.js';
-import { activeStage, isValidDate, merge, movePin, parseData, parseUser, put, timeLeft, togglePin, view, emptyData } from '/js/model.js';
+import { activeStage, dueMemos, isValidDate, merge, movePin, parseData, parseUser, put, timeLeft, togglePin, view, emptyData } from '/js/model.js';
 import { calendar, holidaysOf, parseHolidayCsv, toNum, toStr } from '/js/workdays.js';
 const out = [];
 const eq = (name, a, b) => out.push(`${JSON.stringify(a) === JSON.stringify(b) ? 'OK' : `NG 実際:${JSON.stringify(a)} 期待:${JSON.stringify(b)}`} ${name}`);
@@ -95,5 +95,12 @@ eq('暫定の年', [[], [{ ...got[0], id: 'holidays:2028', days: ['2028-01-01'] 
 const settings = [prefs({ pace: 2.5, include: true, sort: 'office', desc: true }), off('2026-12-29', 'paid'), { id: 'holidays:2027', type: 'holidays', updatedAt: 1, days: ['2027-01-01'] }];
 eq('設定は一覧に出ない', view({ version: 1, items: settings }, now, at).schedules.length, 0);
 eq('設定の保存形式', JSON.stringify(parseData({ version: 1, items: settings }).items), '[{"id":"prefs","type":"prefs","updatedAt":1,"pace":2.5,"include":true,"sort":"office","desc":true},{"id":"dayoff:2026-12-29","type":"dayoff","updatedAt":1,"day":"2026-12-29","kind":"paid"},{"id":"holidays:2027","type":"holidays","updatedAt":1,"days":["2027-01-01"]}]');
+// 備忘録の日にち
+const memo = (more) => parseData({ version: 1, items: [{ id: 'm', type: 'memo', updatedAt: 1, title: 'x', createdAt: 1, ...more }] }).items[0];
+eq('備忘録の日にちの保存形式', JSON.stringify(memo({ due: '2026-12-25' })), '{"id":"m","type":"memo","updatedAt":1,"title":"x","note":"","createdAt":1,"due":"2026-12-25","done":false}');
+eq('日にちはなくてもよい', ['due' in memo({}), 'due' in memo({ due: '2026-02-30' })], [false, false]);
+eq('以前の版が日にちを落としても残る', [[memo({}), memo({ due: '2026-12-25' })], [memo({ due: '2026-12-25' }), memo({})]].map((l) => merge(l.map((x) => ({ version: 1, items: [x] })), 2).items[0].due), ['2026-12-25', '2026-12-25']);
+const dues = [['a', '2026-12-25'], ['b', '2026-12-24'], ['c', '2026-12-26'], ['d'], ['e', '2026-12-25', { done: true }]].map(([id, due, more]) => ({ ...memo({ due, ...more }), id }));
+eq('日にちになった未完了の備忘録', [dueMemos([...dues, { ...s, due: '2026-12-01' }], '2026-12-25').map((x) => x.id), dueMemos(dues, '2026-12-23').length], [['b', 'a'], 0]);
 eq('ユーザー名', [parseUser(' 太郎 ').user, parseUser('').user, parseUser('a/b').user, parseUser('あ'.repeat(31)).user], ['太郎', undefined, undefined, undefined]);
 document.getElementById('out').textContent = out.join('\n');

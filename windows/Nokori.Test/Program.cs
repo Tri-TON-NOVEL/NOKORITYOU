@@ -66,6 +66,8 @@ if (args.Contains("--seed"))
         { st.Put(new Item { Id = Guid.NewGuid().ToString(), Title = title, Note = note, Date = t.AddDays(days), CreatedAt = Model.Now }); await st.SyncAsync(); }
     foreach (var (title, done, note) in new[] { ("プリンターのインクを買う", false, "BCI-381 黒\n予備も1つ"), ("写真の整理", false, ""), ("保険証の住所変更", true, "") })
         { st.Put(new Item { Id = Guid.NewGuid().ToString(), IsMemo = true, Title = title, Note = note, Done = done, CreatedAt = Model.Now }); await st.SyncAsync(); }
+    st.Put(new Item { Id = "due1", IsMemo = true, Title = "ごみ袋を買う", Due = t, CreatedAt = 1 }, new Item { Id = "due2", IsMemo = true, Title = "図書館に本を返す", Due = t.AddDays(-2), CreatedAt = 2 },
+        new Item { Id = "due3", IsMemo = true, Title = "灯油を頼む", Due = t.AddDays(3), CreatedAt = 3 });
     Stage Mark(double amount, string color, bool back = true) => new(true, amount, false, back, color);
     st.Put(new Item { Id = "timed", Title = "打合せ", Date = t.AddDays(16), Time = new(14, 0), CreatedAt = 1 },
         new Item { Id = "late", Title = "夕食", Date = t, Time = new(23, 50), CreatedAt = 1 },
@@ -118,6 +120,15 @@ Eq("以前の1日の予定は、開始時刻のまま", One($"{At},\"time\":\"09
 Eq("おかしな値を除く", (One($"{At},\"time\":\"25:00\"").Time, One($"{At},\"stages\":[{St("1", "false").Replace("\"on\":true", "\"on\":false")}]").Stages, One($"{At},\"pin\":\"x\"").Pin), (null, null, null));
 foreach (var (name, extra) in new[] { ("時刻", "\"time\":\"09:00\""), ("段階", $"\"stages\":[{St("1", "false")}]"), ("固定", "\"pin\":1") })
     Eq($"以前の版が{name}を落としても残る", Items(Model.Merge([[One(At)], [One($"{At},{extra}")]], 2)[0]), Items(One($"{At},{extra}")));
+// 備忘録の日にち
+Item Due(string id, string? due, bool done = false) => new() { Id = id, IsMemo = true, Title = "x", UpdatedAt = 1, CreatedAt = 1, Done = done, Due = due is null ? null : DateOnly.Parse(due) };
+const string DueJson = "{\"id\":\"m\",\"type\":\"memo\",\"updatedAt\":1,\"title\":\"x\",\"note\":\"\",\"createdAt\":1,\"due\":\"2026-12-25\",\"done\":false}";
+Eq("備忘録の日にちの保存形式", Items(Due("m", "2026-12-25")), $"[{DueJson}]");
+Eq("備忘録の日にちを読む", Items([.. Model.Parse($"{{\"version\":1,\"items\":[{DueJson}]}}")]), $"[{DueJson}]");
+Eq("日にちはなくてもよい", Model.Parse($"{{\"version\":1,\"items\":[{DueJson.Replace("12-25", "02-30")}]}}")[0].Due, null);
+Eq("以前の版が日にちを落としても残る", (Model.Merge([[Due("m", null)], [Due("m", "2026-12-25")]], 2)[0].Due, Model.Merge([[Due("m", "2026-12-25")], [Due("m", null)]], 2)[0].Due), (new DateOnly(2026, 12, 25), new DateOnly(2026, 12, 25)));
+Item[] dues = [Due("a", "2026-12-25"), Due("b", "2026-12-24"), Due("c", "2026-12-26"), Due("d", null), Due("e", "2026-12-25", true)];
+Eq("日にちになった未完了の備忘録", (string.Concat(Model.DueMemos([.. dues, s], new(2026, 12, 25)).Select(i => i.Id)), Model.DueMemos(dues, new(2026, 12, 23)).Count), ("ba", 0));
 DateTime T(string t) => DateTime.Parse(t);
 var ev = One($"{At},\"time\":\"14:00\"");
 Eq("残り時間", string.Join(" ", new[] { "24T14:00", "25T10:40", "25T12:00", "25T13:59", "25T14:00", "25T14:01" }.Select(t => Model.TimeLeft(ev, T($"2026-12-{t}")))), " あと3時間20分 あと2時間 あと1分 あと0分 ");

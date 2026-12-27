@@ -15,6 +15,11 @@
         <ComboBox Grid.Row="1" Grid.Column="2" x:Name="TimeBox" IsEditable="True" MaxDropDownHeight="240" HorizontalAlignment="Stretch"/>
       </Grid>
     </StackPanel>
+    <StackPanel x:Name="DuePanel" Margin="0,12,0,0">
+      <Label Target="{Binding ElementName=DueBox}" Content="日にち（なくてもよい）" Padding="0,0,0,4"/>
+      <DatePicker x:Name="DueBox" SelectedDateFormat="Short" Width="200" HorizontalAlignment="Left"/>
+      <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,0" Text="入れると、その日にメッセージで知らせます。"/>
+    </StackPanel>
     <Label Target="{Binding ElementName=NoteBox}" Content="概要" Padding="0,14,0,4"/>
     <TextBox x:Name="NoteBox" MaxLength="2000" AcceptsReturn="True" TextWrapping="Wrap" Height="110" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
     <Expander x:Name="StageBox" Header="期日前の表示" Margin="0,14,0,0">

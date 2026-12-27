@@ -62,6 +62,9 @@ function cleanItem(x) {
     note: String(x.note ?? ''),
     createdAt: Number.isFinite(x.createdAt) ? x.createdAt : x.updatedAt,
   };
+  // 備忘録の日にち（任意）。名前と、done より前に置くことには意味がある。
+  // 以前の版が知らずに落として書き戻しても、merge の文字列比較で、落ちていない方が残る
+  if (item.type === 'memo' && isValidDate(x.due)) item.due = x.due;
   item.done = Boolean(x.done);
   if (item.type === 'schedule') {
     if (!isValidDate(x.date)) return null;
@@ -169,6 +172,11 @@ export function view(data, base, now) {
     done: memos.filter((x) => x.done),
   };
 }
+
+/** 日にちになった（過ぎたものも含む）、未完了の備忘録。日にちの順 */
+export const dueMemos = (items, today) => items
+  .filter((x) => x.type === 'memo' && !x.deleted && !x.done && x.due && x.due <= today)
+  .sort((a, b) => a.due.localeCompare(b.due) || a.createdAt - b.createdAt);
 
 /** 今日が締め切りの、時刻つきの予定の残り時間 */
 export function timeLeft(item, now) {

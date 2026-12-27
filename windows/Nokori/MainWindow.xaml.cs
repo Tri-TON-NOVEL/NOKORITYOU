@@ -53,8 +53,14 @@ public sealed class Row(Item item, DayCount count, int official, bool picking, b
     public string Total => Text(count.Total);
     public string Business => Text(count.Business);
     public string Office => Text(count.Office);
-    public string DateText { get; } = item.IsMemo ? "" : item.Date.ToString("yyyy年M月d日（ddd）", Ja) + (item.Time is { } t ? $" {t:HH\\:mm}" : "");
-    public string Tag { get; } = item.IsMemo || item.Done ? "" : TagOf(item, official);
+    public string DateText { get; } = item.IsMemo ? item.Due is { } due ? DayText(due) : "" : DayText(item.Date) + (item.Time is { } t ? $" {t:HH\\:mm}" : "");
+    public static string DayText(DateOnly d) => d.ToString("yyyy年M月d日（ddd）", Ja);
+    public string Tag { get; } = item.Done ? "" : item.IsMemo ? DueTag(item) : TagOf(item, official);
+    static string DueTag(Item item)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        return item.Due == today ? "　今日" : item.Due < today ? "　期限経過" : "";
+    }
     static string TagOf(Item item, int official)
     {
         var s = Model.IsExpired(item, DateTime.Now) ? "　期限経過" : Model.TimeLeft(item, DateTime.Now) is { Length: > 0 } left ? $"　{left}" : "";
@@ -75,9 +81,9 @@ public sealed class Row(Item item, DayCount count, int official, bool picking, b
     public Visibility StarVisibility => Listed && !picking ? Visibility.Visible : Visibility.Collapsed;
     public string Hint => picking ? "選択" : "編集";
     public string CheckName => picking ? $"{item.Title}を選択" : $"{item.Title}を完了にする";
-    public string FullName => item.IsMemo ? item.Title : !Listed ? $"{item.Title} {DateText}"
+    public string FullName => item.IsMemo ? $"{item.Title} {DateText}{Tag}".Trim() : !Listed ? $"{item.Title} {DateText}"
         : $"{item.Title} {DateText}{Tag} 全日数{Total}日 土日祝を除く{Business}日 出社{Office}日";
-    public Visibility DateVisibility => item.IsMemo ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility DateVisibility => DateText == "" ? Visibility.Collapsed : Visibility.Visible;
     public Visibility CountVisibility => Listed ? Visibility.Visible : Visibility.Collapsed;
     public Visibility NoteVisibility => item.Note == "" ? Visibility.Collapsed : Visibility.Visible;
 }
@@ -102,6 +108,11 @@ public partial class MainWindow : Window
         this.store = store;
         InitializeComponent();
         store.Changed += Render;
+        // 起動時は、他の端末の変更を読み終えてから知らせる
+        store.Changed += () =>
+        {
+            if (store.State is not (SyncState.Idle or SyncState.Syncing or SyncState.Asking or SyncState.Confirming)) Dispatcher.BeginInvoke(Remind);
+        };
         // 予定の編集中などに見つかった時は、その画面の手前に出す
         Window Front() => Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
         store.ConfirmUpdate = count => Task.FromResult(new UpdateWindow(count) { Owner = Front() }.ShowDialog() == true);
@@ -124,7 +135,34 @@ public partial class MainWindow : Window
     string Live() => Today + string.Join("|", store.Items.Where(i => i is { IsSchedule: true, Deleted: false, Done: false })
         .Select(i => (Model.IsExpired(i, DateTime.Now), Model.TimeLeft(i, DateTime.Now), Model.ActiveStage(i, DateTime.Now)?.Limit)));
 
-    void Tick() { if (shown != Live()) Render(); }
+    void Tick()
+    {
+        if (shown != Live()) Render();
+        Remind(); // 同期が長引いている時や、他の画面を閉じた後は、ここで知らせる
+    }
+
+    // ---- 備忘録の日にちのお知らせ。起動するたびと、開いている間に日にちになった時に出す ----
+
+    readonly HashSet<(string, DateOnly?)> told = [];
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsWindowEnabled(IntPtr window);
+
+    void Remind()
+    {
+        // 編集画面や他のメッセージを出している間は、この画面が無効になっている。閉じてから出す
+        if (!IsLoaded || closing || dragging || !IsWindowEnabled(new System.Windows.Interop.WindowInteropHelper(this).Handle)) return;
+        var items = Model.DueMemos(store.Items, Today).Where(i => !told.Contains((i.Id, i.Due))).ToList();
+        if (items.Count == 0) return;
+        told.UnionWith(items.Select(i => (i.Id, i.Due)));
+        var lines = items.Take(10).Select(i => $"・{i.Title}\n　 {Row.DayText(i.Due!.Value)}");
+        var more = items.Count > 10 ? $"\n\nほか{items.Count - 10}件" : "";
+        // 最小化していたり、他のアプリの後ろにあったりしても見えるようにする
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
+        Topmost = true;
+        try { MessageBox.Show(this, $"備忘録の日にちになりました。\n\n{string.Join("\n", lines)}{more}", "のこり帳", MessageBoxButton.OK, MessageBoxImage.Information); }
+        finally { Topmost = false; }
+    }
 
     void SetBase(DateOnly? date)
     {
@@ -309,6 +347,7 @@ public partial class MainWindow : Window
     {
         var w = new EditWindow(item, memo, fixedBase ?? Today) { Owner = this };
         if (w.ShowDialog() != true || w.Result is null) return;
+        if (w.Result.Due <= Today) told.Add((w.Result.Id, w.Result.Due)); // 今入れた本人には、すぐには知らせない
         store.Put(w.Result);
         if (!w.Result.Deleted) return;
         ShowUndo([item!], $"「{item!.Title}」を削除しました");

@@ -193,7 +193,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="0,0,12,0">
             <ItemsControl x:Name="Open" Focusable="False"/>
-            <TextBlock x:Name="MemoEmpty" Style="{StaticResource Sub}" Margin="8,16" Text="未完了の備忘録はありません。日付の決まっていない用事を書き留めておけます。"/>
+            <TextBlock x:Name="MemoEmpty" Style="{StaticResource Sub}" Margin="8,16" Text="未完了の備忘録はありません。用事を書き留めておけます。日にちを付けると、その日に知らせます。"/>
             <Expander x:Name="DoneBox" Margin="0,16,0,0" IsExpanded="True"><ItemsControl x:Name="Done" Focusable="False"/></Expander>
           </StackPanel>
         </ScrollViewer>

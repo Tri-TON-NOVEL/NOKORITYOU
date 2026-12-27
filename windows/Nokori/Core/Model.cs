@@ -30,6 +30,7 @@ public sealed partial record Item
     public bool Done { get; init; }
     public DateOnly Date { get; init; }
     public TimeOnly? Time { get; init; }     // 終日なら null
+    public DateOnly? Due { get; init; }      // memo: 知らせる日。なければ null
     public Stage[]? Stages { get; init; }    // 期日前の表示。使っていなければ null
     public int? Pin { get; init; }           // ★固定の順番
     public string Kind { get; init; } = "";  // dayoff: company / paid（以前の版の work も残す）
@@ -79,6 +80,8 @@ public sealed partial record Item
         o["title"] = Title;
         o["note"] = Note;
         o["createdAt"] = CreatedAt;
+        // done より前に置く（理由は model.js の cleanItem）
+        if (IsMemo && Due is { } due) o["due"] = Text(due);
         o["done"] = Done;
         if (!IsSchedule) return o;
         // 並び順は Web 版と同じにする（理由は model.js の cleanItem）
@@ -125,7 +128,7 @@ public sealed partial record Item
             Title = Str(o, "title") ?? "", Note = Str(o, "note") ?? "",
             CreatedAt = Num(o, "createdAt") ?? updated, Done = Flag(o, "done"),
         };
-        if (type == "memo") return item;
+        if (type == "memo") return item with { Due = Day(o, "due") };
         if (Day(o, "date") is not { } date) return null;
         // 締め切りは1つ。以前の版で期間のあった予定は、終わりを締め切りにする
         var (time, end) = (Clock(o, "time"), Day(o, "endDate") is { } e && e > date ? Day(o, "endDate") : null);
@@ -252,6 +255,10 @@ public static class Model
         list.Insert(list.FindIndex(i => i.Id == targetId) + (after ? 1 : 0), source);
         return [.. list.Select((x, i) => (Item: x, Pin: i + 1)).Where(x => x.Item.Pin != x.Pin).Select(x => x.Item with { Pin = x.Pin })];
     }
+
+    /// <summary>日にちになった（過ぎたものも含む）、未完了の備忘録。日にちの順</summary>
+    public static List<Item> DueMemos(IEnumerable<Item> items, DateOnly today) =>
+        [.. items.Where(i => i is { IsMemo: true, Deleted: false, Done: false } && i.Due <= today).OrderBy(i => i.Due).ThenBy(i => i.CreatedAt)];
 
     /// <summary>今日が締め切りの、時刻つきの予定の残り時間</summary>
     public static string TimeLeft(Item item, DateTime now)

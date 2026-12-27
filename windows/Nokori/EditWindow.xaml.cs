@@ -19,6 +19,8 @@ public partial class EditWindow : Window
         InitializeComponent();
         Title = (memo ? "備忘録" : "予定") + (item is null ? "を追加" : "を編集");
         DatePanel.Visibility = memo ? Visibility.Collapsed : Visibility.Visible;
+        DuePanel.Visibility = memo ? Visibility.Visible : Visibility.Collapsed;
+        DueBox.SelectedDate = item?.Due?.ToDateTime(TimeOnly.MinValue);
         DeleteButton.Visibility = item is null ? Visibility.Collapsed : Visibility.Visible;
         TitleBox.Text = item?.Title ?? "";
         NoteBox.Text = item?.Note.ReplaceLineEndings() ?? "";
@@ -116,7 +118,13 @@ public partial class EditWindow : Window
         if (title == "") { Fail("項目名を入力してください。", TitleBox); return; }
         var basis = item ?? new Item { Id = Guid.NewGuid().ToString(), IsMemo = memo, CreatedAt = Model.Now };
         basis = basis with { Title = title, Note = NoteBox.Text.Trim().ReplaceLineEndings("\n") }; // Web 版と同じ改行にそろえる
-        if (!memo)
+        if (memo)
+        {
+            var empty = string.IsNullOrWhiteSpace(DueBox.Text);
+            if (!empty && !Commit(DueBox)) { Fail("日にちを「2026/1/31」の形で入力してください。", DueBox); return; }
+            basis = basis with { Due = empty ? null : DateOnly.FromDateTime(DueBox.SelectedDate!.Value) };
+        }
+        else
         {
             if (!Commit(DateBox)) { Fail("締め切り日を選んでください。", DateBox); return; }
             var time = AllDay ? null : ParseTime(TimeBox.Text);
