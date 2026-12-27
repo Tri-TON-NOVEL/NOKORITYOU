@@ -115,6 +115,18 @@ export function put(data, item, now = Date.now()) {
   return { version: 1, items: [...data.items.filter((x) => x.id !== item.id), next] };
 }
 
+/** items をバックアップの内容に戻すために、保存し直す項目。バックアップの後に増えた項目は削除にする。
+ *  更新日時は put で新しくなるので、他の端末にも戻した内容が伝わる */
+export function restoreChanges(items, backup) {
+  const text = (x) => JSON.stringify({ ...x, updatedAt: 0 });
+  const now = new Map(items.map((x) => [x.id, x]));
+  const kept = new Set(backup.filter((x) => !x.deleted).map((x) => x.id));
+  return [
+    ...backup.filter((x) => !x.deleted && !(now.has(x.id) && text(now.get(x.id)) === text(x))),
+    ...items.filter((x) => !x.deleted && !kept.has(x.id)).map((x) => ({ ...x, deleted: true })),
+  ];
+}
+
 /** 締め切りの日時。終日はその日の終わりまで */
 const deadline = (item) => `${item.date}T${item.time ?? '23:59'}`;
 const minutesTo = (item, now) => (Date.parse(`${deadline(item)}Z`) - Date.parse(`${now}Z`)) / 60000;

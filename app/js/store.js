@@ -1,10 +1,11 @@
 // 端末内の控えと、クラウドとの同期
-import { emptyData, merge, parseData, put, sameData } from './model.js';
+import { emptyData, merge, parseData, put, restoreChanges, sameData } from './model.js';
 import * as auth from './auth.js';
 import * as drive from './drive.js';
 import * as vault from './vault.js';
 
 const GUEST = 'guest';
+const MAX_BACKUPS = 10; // Windows 版と同じ
 const dataKey = (owner) => `nokori.data.${owner}`;
 const dirtyKey = (owner) => `nokori.dirty.${owner}`;
 const has = (owner) => localStorage.getItem(dataKey(owner)) !== null;
@@ -34,6 +35,7 @@ let admin = null; // 初期化用の鍵（クラウドの控え）
 let password = null; // 設定画面で入力され、まだ確かめていないパスワード
 let confirmed = false; // 新しく登録してよいか確かめた
 let confirmNew = async () => false;
+let backedUp = null; // 最後にバックアップした内容の印。保存に失敗してやり直す時に、同じ内容を重ねない
 
 function resolveOwner() {
   const email = auth.getEmail();
@@ -173,11 +175,24 @@ async function loadAdmin(token, id) {
   if (id !== admin?.fileId) admin = id ? { ...await drive.download(token, id), fileId: id } : null;
 }
 
+/** 上書きする前の保存データを残し、多すぎる分を古い方から消す。
+ *  鍵を包んだ部分は残さない（パスワードを変えた後に、前のパスワードで開けないようにするため） */
+async function backup(token, user, raw, list) {
+  if (raw.iv === backedUp) return;
+  // 時計の遅れた端末で作っても、必ず一番新しいものになる
+  const time = Math.max(Date.now(), (list.at(-1)?.time ?? 0) + 1);
+  await drive.createBackup(token, user, time, { version: 2, iv: raw.iv, data: raw.data });
+  backedUp = raw.iv;
+  for (const b of list.slice(0, Math.max(0, list.length + 1 - MAX_BACKUPS))) {
+    await drive.remove(token, b.id).catch((e) => { if (e.status !== 404) throw e; }); // 他の端末が先に消した
+  }
+}
+
 async function syncOnce(token) {
   const started = epoch;
   const user = auth.getUser();
   const email = await drive.getAccountEmail(token);
-  const { files: all, adminId } = await drive.listFiles(token);
+  const { files: all, backups, adminId } = await drive.listFiles(token);
   await loadAdmin(token, adminId);
   if (started !== epoch) { again = true; return; }
 
@@ -252,7 +267,10 @@ async function syncOnce(token) {
   if (!files[keep]) {
     await drive.create(token, user, await body());
     settle();
-  } else if (wrap || !sameData(merged, remotes[keep])) await drive.update(token, files[keep].id, await body());
+  } else if (wrap || !sameData(merged, remotes[keep])) {
+    if (user && !sameData(merged, remotes[keep])) await backup(token, user, raws[keep], backups.filter((b) => b.user === user));
+    await drive.update(token, files[keep].id, await body());
+  }
   // 2台で同時に初回保存すると2つできるため、統合し終えた余分も片付ける
   for (const f of files) if (f !== files[keep]) await drive.remove(token, f.id);
 
@@ -307,6 +325,31 @@ export async function sync() {
       ? 'Google Drive API が有効か確認してください'
       : 'しばらくしてから再試行してください');
   }
+}
+
+/** 自分のバックアップ [{ time, items }]。新しい順。今の鍵で開けないものは除く */
+export async function listBackups() {
+  const token = auth.getToken();
+  const [user, key] = [auth.getUser(), auth.getKey()];
+  if (!user || !key || !token) throw new Error('Googleにログインしてから、もう一度お試しください。');
+  try {
+    const { backups } = await drive.listFiles(token);
+    const all = await Promise.all(backups.filter((b) => b.user === user).map(async ({ id, time }) => {
+      const raw = await drive.download(token, id).catch((e) => { if (e.status !== 404) throw e; });
+      const plain = raw && await vault.decrypt(raw, key);
+      return plain && { time, items: parseData(plain).items };
+    }));
+    return all.filter(Boolean).reverse();
+  } catch (e) {
+    console.error(e);
+    throw new Error('バックアップを読み込めませんでした。しばらくしてから、もう一度お試しください。');
+  }
+}
+
+/** バックアップの内容に戻す。戻す前の内容も、保存する時にバックアップに残る */
+export function restore(items) {
+  if (isDirty() || held) throw new Error('クラウドと同期が終わっていません。同期してから、もう一度お試しください。');
+  save(...restoreChanges(data.items, items));
 }
 
 /** 自分のパスワードを変える。今使っている端末は、そのまま使える */

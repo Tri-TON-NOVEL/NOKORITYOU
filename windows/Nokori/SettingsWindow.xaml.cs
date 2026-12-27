@@ -49,6 +49,8 @@ public partial class SettingsWindow : Window
     }
     void Work_Click(object s, RoutedEventArgs e) => new WorkWindow(store, baseDate) { Owner = this }.ShowDialog();
 
+    void Backup_Click(object s, RoutedEventArgs e) => new BackupWindow(store) { Owner = this }.ShowDialog();
+
     // ---- ユーザーと連携 ----
 
     void Change_Click(object s, RoutedEventArgs e)

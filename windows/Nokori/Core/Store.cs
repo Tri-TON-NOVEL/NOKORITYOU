@@ -14,10 +14,14 @@ public enum SyncState { Idle, Unconfigured, LoginRequired, UserRequired, Passwor
 sealed class UserRequiredException : Exception;
 sealed class PasswordRequiredException(string message) : Exception(message);
 
+/// <summary>バックアップ1つ分。Time はその内容が置き換わった時刻</summary>
+public sealed record Backup(DateTime Time, List<Item> Items);
+
 /// <summary>端末内の控えと、クラウドとの同期。画面のスレッドからだけ使う</summary>
 public sealed class Store
 {
     const string Guest = "guest";
+    const int MaxBackups = 10; // Web 版と同じ
     readonly LocalFiles files;
     readonly Drive drive;
     public Auth Auth { get; }
@@ -38,6 +42,7 @@ public sealed class Store
     bool confirmed;       // 新しく登録してよいか確かめた
     JsonNode? admin;      // 初期化用の鍵（クラウドの控え）
     string? adminFile;
+    string? backedUp;     // 最後にバックアップした内容の印。保存に失敗してやり直す時に、同じ内容を重ねない
 
     public event Action? Changed;
     /// <summary>その名前にまだパスワードがない時、新しく登録するか尋ねる。名前を受け取る</summary>
@@ -160,7 +165,7 @@ public sealed class Store
         var token = Auth.GetAccessToken();
         var (started, user) = (epoch, Auth.Account.User);
         var email = await drive.EmailAsync(token, ct);
-        var (all, adminId) = await drive.ListAsync(token, ct);
+        var (all, backups, adminId) = await drive.ListAllAsync(token, ct);
         if (adminId != adminFile) // 変わらないので、一度読んだら使い回す
         {
             admin = adminId is null ? null : Vault.ParseFile(await drive.DownloadAsync(token, adminId, ct));
@@ -249,7 +254,11 @@ public sealed class Store
             await drive.CreateAsync(token, user, Body(), ct);
             Settle();
         }
-        else if (wrap || text != Model.Serialize(remotes[keep])) await drive.UpdateAsync(token, ids[keep], Body(), ct);
+        else if ((text != Model.Serialize(remotes[keep])) is var changed && (wrap || changed))
+        {
+            if (changed && user != "") await BackupAsync(token, user, raws[keep], [.. backups.Where(b => b.User == user)], ct);
+            await drive.UpdateAsync(token, ids[keep], Body(), ct);
+        }
         for (var i = 0; i < ids.Count; i++) if (i != keep) await drive.DeleteAsync(token, ids[i], ct);
 
         // 初期化用の鍵がなければ作る。以前の版の管理者の鍵は、その人の端末で今の形に直す（データが作り直されていて直せなければ、作り直す）
@@ -267,6 +276,56 @@ public sealed class Store
 
         if (sent == revision && started == epoch) files.SetDirty(owner, false);
         else again = true;
+    }
+
+    /// <summary>上書きする前の保存データを残し、多すぎる分を古い方から消す。
+    /// 鍵を包んだ部分は残さない（パスワードを変えた後に、前のパスワードで開けないようにするため）</summary>
+    async Task BackupAsync(string token, string user, JsonNode raw, List<BackupFile> list, CancellationToken ct)
+    {
+        var iv = (string)raw["iv"]!;
+        if (iv == backedUp) return;
+        // 時計の遅れた端末で作っても、必ず一番新しいものになる
+        var time = Math.Max(Model.Now, list.Count == 0 ? 0 : list[^1].Time + 1);
+        await drive.CreateBackupAsync(token, user, time,
+            new JsonObject { ["version"] = 2, ["iv"] = iv, ["data"] = (string)raw["data"]! }.ToJsonString(), ct);
+        backedUp = iv;
+        foreach (var b in list.Take(list.Count + 1 - MaxBackups))
+        {
+            try { await drive.DeleteAsync(token, b.Id, ct); }
+            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { } // 他の端末が先に消した
+        }
+    }
+
+    /// <summary>自分のバックアップ。新しい順。今の鍵で開けないものは除く</summary>
+    public async Task<List<Backup>> ListBackupsAsync()
+    {
+        var (user, key, ct) = (Auth.Account.User, Auth.Account.Key, CancellationToken.None);
+        if (user == "" || key == "" || !Auth.HasLogin) throw new InvalidDataException("Googleにログインしてから、もう一度お試しください。");
+        try
+        {
+            var token = Auth.GetAccessToken();
+            var files = (await drive.ListAllAsync(token, ct)).Backups.Where(b => b.User == user).Reverse();
+            var all = await Task.WhenAll(files.Select(async b =>
+            {
+                string text;
+                try { text = await drive.DownloadAsync(token, b.Id, ct); }
+                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { return null; }
+                return Vault.Decrypt(Vault.ParseFile(text), key) is { } plain
+                    ? new Backup(DateTimeOffset.FromUnixTimeMilliseconds(b.Time).LocalDateTime, Model.Parse(plain)) : null;
+            }));
+            return [.. all.OfType<Backup>()];
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or LoginRequiredException)
+        {
+            throw new InvalidDataException("バックアップを読み込めませんでした。しばらくしてから、もう一度お試しください。");
+        }
+    }
+
+    /// <summary>バックアップの内容に戻す。戻す前の内容も、保存する時にバックアップに残る</summary>
+    public void Restore(Backup backup)
+    {
+        if (IsDirty || held) throw new InvalidDataException("クラウドと同期が終わっていません。同期してから、もう一度お試しください。");
+        Put(Model.RestoreChanges(Items, backup.Items));
     }
 
     /// <summary>保存ファイルの中身を読む。読めない暗号のファイルが1つでもあれば、書き込まずに止める</summary>

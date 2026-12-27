@@ -209,6 +209,17 @@ public static class Model
         return [.. items.Where(x => x.Id != item.Id), next];
     }
 
+    /// <summary>items をバックアップの内容に戻すために、保存し直す項目。バックアップの後に増えた項目は削除にする。
+    /// 更新日時は Put で新しくなるので、他の端末にも戻した内容が伝わる</summary>
+    public static Item[] RestoreChanges(IReadOnlyCollection<Item> items, IReadOnlyCollection<Item> backup)
+    {
+        static string Text(Item i) => (i with { UpdatedAt = 0 }).ToJson().ToJsonString(Json);
+        var now = items.ToDictionary(i => i.Id);
+        var kept = backup.Where(i => !i.Deleted).Select(i => i.Id).ToHashSet();
+        return [.. backup.Where(i => !i.Deleted && !(now.TryGetValue(i.Id, out var x) && Text(x) == Text(i))),
+            .. items.Where(i => !i.Deleted && !kept.Contains(i.Id)).Select(i => i with { Deleted = true })];
+    }
+
     /// <summary>今の時点で当てはまる、締め切りに一番近い段階</summary>
     public static Stage? ActiveStage(Item item, DateTime now) =>
         item.Stages?.Where(s => s.On && (item.Deadline - Minute(now)).TotalHours <= s.Limit).MinBy(s => s.Limit);

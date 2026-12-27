@@ -1,0 +1,23 @@
+<Window x:Class="Nokori.BackupWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="バックアップから復旧" Width="500" SizeToContent="Height" ResizeMode="NoResize"
+        Style="{StaticResource Window}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <StackPanel Margin="24,16,24,24">
+    <TextBlock Text="バックアップから復旧" Style="{StaticResource H2}"/>
+    <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,10" Text="戻したいものを選びます。日時は、その内容が新しい保存で置き換わった時刻です。"/>
+    <ListBox x:Name="List" MaxHeight="360" SelectionChanged="List_Changed" AutomationProperties.Name="バックアップ">
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <StackPanel Margin="0,4">
+            <TextBlock Text="{Binding When}" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding Summary}" Style="{StaticResource Sub}"/>
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock x:Name="MessageText" Margin="0,10,0,0" TextWrapping="Wrap"/>
+    <DockPanel Margin="0,20,0,0" LastChildFill="False">
+      <Button x:Name="RestoreButton" DockPanel.Dock="Right" Content="この内容に戻す" IsEnabled="False" Style="{StaticResource Accent}" Margin="8,0,0,0" Click="Restore_Click"/>
+      <Button DockPanel.Dock="Right" Content="閉じる" IsCancel="True" Style="{StaticResource Plain}"/>
+    </DockPanel>
+  </StackPanel>
+</Window>

@@ -1,6 +1,6 @@
 // serve.ps1 を起動して http://localhost:5178/__test/ を開くと実行される
 import { parseClientId } from '/js/clientid.js';
-import { activeStage, dueMemos, isValidDate, merge, movePin, parseData, parseUser, put, timeLeft, togglePin, view, emptyData } from '/js/model.js';
+import { activeStage, dueMemos, isValidDate, merge, movePin, parseData, parseUser, put, restoreChanges, timeLeft, togglePin, view, emptyData } from '/js/model.js';
 import { calendar, holidaysOf, parseHolidayCsv, toNum, toStr } from '/js/workdays.js';
 const out = [];
 const eq = (name, a, b) => out.push(`${JSON.stringify(a) === JSON.stringify(b) ? 'OK' : `NG 実際:${JSON.stringify(a)} 期待:${JSON.stringify(b)}`} ${name}`);
@@ -102,5 +102,13 @@ eq('日にちはなくてもよい', ['due' in memo({}), 'due' in memo({ due: '2
 eq('以前の版が日にちを落としても残る', [[memo({}), memo({ due: '2026-12-25' })], [memo({ due: '2026-12-25' }), memo({})]].map((l) => merge(l.map((x) => ({ version: 1, items: [x] })), 2).items[0].due), ['2026-12-25', '2026-12-25']);
 const dues = [['a', '2026-12-25'], ['b', '2026-12-24'], ['c', '2026-12-26'], ['d'], ['e', '2026-12-25', { done: true }]].map(([id, due, more]) => ({ ...memo({ due, ...more }), id }));
 eq('日にちになった未完了の備忘録', [dueMemos([...dues, { ...s, due: '2026-12-01' }], '2026-12-25').map((x) => x.id), dueMemos(dues, '2026-12-23').length], [['b', 'a'], 0]);
+// バックアップからの復旧
+const m2 = (id, title, updatedAt, more) => ({ ...memo({ title, updatedAt, ...more }), id });
+const old = [m2('a', '前', 1), m2('b', '同じ', 1), m2('c', '消した', 1), { id: 'd', type: 'memo', updatedAt: 1, deleted: true }];
+const cur = { version: 1, items: [m2('a', '後', 5), m2('b', '同じ', 9), { id: 'c', type: 'memo', updatedAt: 5, deleted: true }, m2('d', '戻した', 5), m2('e', '増えた', 5)] };
+const back = restoreChanges(cur.items, old).reduce((d, x) => put(d, x, 3), cur);
+eq('復旧で変わる項目', restoreChanges(cur.items, old).map((x) => [x.id, Boolean(x.deleted)]), [['a', false], ['c', false], ['d', true], ['e', true]]);
+eq('復旧するとバックアップの内容になる', [back.items.filter((x) => !x.deleted).map((x) => x.title).sort(), restoreChanges(back.items, old).length], [['消した', '前', '同じ'].sort(), 0]);
+eq('復旧した内容は、他の端末の前の内容に勝つ', merge([cur, back], 10).items.filter((x) => !x.deleted).length, 3);
 eq('ユーザー名', [parseUser(' 太郎 ').user, parseUser('').user, parseUser('a/b').user, parseUser('あ'.repeat(31)).user], ['太郎', undefined, undefined, undefined]);
 document.getElementById('out').textContent = out.join('\n');

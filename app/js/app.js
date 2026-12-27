@@ -1,4 +1,4 @@
-import { dueMemos, movePin, parseUser, passwordError, timeLeft, togglePin, view } from './model.js';
+import { dueMemos, movePin, parseUser, passwordError, restoreChanges, timeLeft, togglePin, view } from './model.js';
 import { PREFS, calendar, dayoffId, parseHolidayCsv, toNum, toStr, weekdayOf } from './workdays.js';
 import { parseClientId } from './clientid.js';
 import * as auth from './auth.js';
@@ -600,6 +600,44 @@ resetForm.addEventListener('submit', async (e) => {
     ok.disabled = false;
   }
 });
+
+// ---- バックアップからの復旧 ----
+function backupRow({ time, items }) {
+  const when = new Date(time).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'medium' });
+  const count = (type) => items.filter((x) => x.type === type && !x.deleted).length;
+  const changes = restoreChanges(store.getData().items, items).length;
+  const b = el('button', 'row', el('span', 'body', el('span', 'title', when),
+    el('span', 'date', `予定${count('schedule')}件・備忘録${count('memo')}件　${changes ? `今と違うところ${changes}件` : '今と同じ内容'}`)));
+  b.type = 'button';
+  b.disabled = !changes;
+  b.addEventListener('click', () => {
+    if (!confirm(`${when} のバックアップに戻しますか？\n\nその後の追加・変更・削除は取り消され、他の端末にも反映されます。今の内容もバックアップに残ります。`)) return;
+    try {
+      store.restore(items);
+    } catch (e) {
+      $('backupMsg').textContent = e.message;
+      return;
+    }
+    $('backup').close();
+    settings.close();
+    notice(`${when} のバックアップに戻しました。`);
+  });
+  return el('li', '', b);
+}
+
+$('openBackup').addEventListener('click', async () => {
+  $('backupList').replaceChildren();
+  $('backupMsg').textContent = '読み込み中…';
+  $('backup').showModal();
+  try {
+    const list = await store.listBackups();
+    $('backupList').replaceChildren(...list.map(backupRow));
+    $('backupMsg').textContent = list.length ? '' : 'バックアップはまだありません。次に保存した時から作ります。';
+  } catch (e) {
+    $('backupMsg').textContent = e.message;
+  }
+});
+$('backupClose').addEventListener('click', () => $('backup').close());
 
 async function copy(text) {
   try {

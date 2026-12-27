@@ -52,7 +52,10 @@ h2 { font-size: 18px; }
 .check { display: grid; place-items: center; flex: 0 0 48px; cursor: pointer; }
 .check input { width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; }
 .finished .title { text-decoration: line-through; color: var(--sub); font-weight: 400; }
-#remindList { max-height: 50dvh; overflow: auto; }
+#remindList, #backupList { max-height: 50dvh; overflow: auto; }
+#backup[open] { display: grid; gap: 14px; }
+#backupList .row:disabled { opacity: .55; cursor: default; }
+#backupList:empty, #backupMsg:empty { display: none; }
 #remindList li { padding: 10px 0; }
 .empty { color: var(--sub); padding: 20px 8px; border-top: 1px solid var(--line); }
 details { margin-top: 20px; }

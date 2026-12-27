@@ -141,6 +141,11 @@
     </div>
     <p class="hint">変えるとすぐに反映します。</p>
   </section>
+  <section class="count" aria-labelledby="h-backup">
+    <h3 id="h-backup">バックアップ</h3>
+    <p class="hint">クラウドに保存するたびに、一つ前の内容を残します（新しい方から10個まで）。</p>
+    <div><button type="button" class="btn small" id="openBackup">バックアップから復旧</button></div>
+  </section>
   <form id="settingsForm" method="dialog">
     <h3>ユーザーとGoogleとの連携</h3>
     <label>ユーザー名<input name="user" maxlength="30" autocomplete="off" list="users"></label>
@@ -177,6 +182,14 @@
     <p class="hint" id="resetMsg" role="status"></p>
     <div class="actions"><span class="gap"></span><button type="button" class="btn" id="resetCancel">やめる</button><button type="submit" class="btn primary">決定</button></div>
   </form>
+</dialog>
+
+<dialog id="backup" aria-labelledby="backupTitle">
+  <h2 id="backupTitle">バックアップから復旧</h2>
+  <p class="hint">戻したいものを押します。日時は、その内容が新しい保存で置き換わった時刻です。</p>
+  <ul class="list" id="backupList"></ul>
+  <p class="hint" id="backupMsg" role="status"></p>
+  <div class="actions"><span class="gap"></span><button type="button" class="btn" id="backupClose">閉じる</button></div>
 </dialog>
 
 <dialog id="remind" aria-labelledby="remindTitle">

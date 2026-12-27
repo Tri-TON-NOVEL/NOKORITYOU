@@ -15,6 +15,10 @@
     </WrapPanel>
     <TextBlock Style="{StaticResource Sub}" Text="変えるとすぐに反映します。"/>
     <Separator Margin="0,14,0,0"/>
+    <TextBlock Text="バックアップ" FontWeight="SemiBold" Margin="0,14,0,6"/>
+    <TextBlock Style="{StaticResource Sub}" Text="クラウドに保存するたびに、一つ前の内容を残します（新しい方から10個まで）。"/>
+    <Button Content="バックアップから復旧…" Style="{StaticResource Plain}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="Backup_Click"/>
+    <Separator Margin="0,14,0,0"/>
     <TextBlock Text="ユーザーとGoogleとの連携" FontWeight="SemiBold" Margin="0,14,0,0"/>
     <Label Target="{Binding ElementName=UserBox}" Content="ユーザー名" Padding="0,14,0,4"/>
     <ComboBox x:Name="UserBox" IsEditable="True" HorizontalAlignment="Stretch"/>

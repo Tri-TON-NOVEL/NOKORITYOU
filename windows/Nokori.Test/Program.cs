@@ -129,6 +129,14 @@ Eq("日にちはなくてもよい", Model.Parse($"{{\"version\":1,\"items\":[{D
 Eq("以前の版が日にちを落としても残る", (Model.Merge([[Due("m", null)], [Due("m", "2026-12-25")]], 2)[0].Due, Model.Merge([[Due("m", "2026-12-25")], [Due("m", null)]], 2)[0].Due), (new DateOnly(2026, 12, 25), new DateOnly(2026, 12, 25)));
 Item[] dues = [Due("a", "2026-12-25"), Due("b", "2026-12-24"), Due("c", "2026-12-26"), Due("d", null), Due("e", "2026-12-25", true)];
 Eq("日にちになった未完了の備忘録", (string.Concat(Model.DueMemos([.. dues, s], new(2026, 12, 25)).Select(i => i.Id)), Model.DueMemos(dues, new(2026, 12, 23)).Count), ("ba", 0));
+// バックアップからの復旧（期待値は Web 版の test.js と同じ）
+Item M2(string id, string title, long updated, bool deleted = false) => Due(id, null) with { Title = title, UpdatedAt = updated, Deleted = deleted };
+Item[] old = [M2("a", "前", 1), M2("b", "同じ", 1), M2("c", "消した", 1), M2("d", "", 1, true)];
+List<Item> cur = [M2("a", "後", 5), M2("b", "同じ", 9), M2("c", "", 5, true), M2("d", "戻した", 5), M2("e", "増えた", 5)];
+var back = Model.RestoreChanges(cur, old).Aggregate(cur, (l, i) => Model.Put(l, i, 3));
+Eq("復旧で変わる項目", string.Join(" ", Model.RestoreChanges(cur, old).Select(i => i.Id + (i.Deleted ? "×" : ""))), "a c d× e×");
+Eq("復旧するとバックアップの内容になる", (string.Join(",", back.Where(i => !i.Deleted).OrderBy(i => i.Id).Select(i => i.Title)), Model.RestoreChanges(back, old).Length), ("前,同じ,消した", 0));
+Eq("復旧した内容は、他の端末の前の内容に勝つ", Model.Merge([cur, back], 10).Count(i => !i.Deleted), 3);
 DateTime T(string t) => DateTime.Parse(t);
 var ev = One($"{At},\"time\":\"14:00\"");
 Eq("残り時間", string.Join(" ", new[] { "24T14:00", "25T10:40", "25T12:00", "25T13:59", "25T14:00", "25T14:01" }.Select(t => Model.TimeLeft(ev, T($"2026-12-{t}")))), " あと3時間20分 あと2時間 あと1分 あと0分 ");
@@ -219,6 +227,7 @@ try
     await Login(c);
     Eq("再接続で保存", (c.State, c.IsDirty, (await Dump()).Contains("切れた後")), (SyncState.Saved, false, true));
     await UserTests();
+    await BackupTests();
     c.Logout();
     Eq("ログアウト", (c.Items.Count, c.State), (0, SyncState.LoginRequired));
     Eq("ログイン情報は平文で残らない", Directory.GetFiles(root, "account.bin", SearchOption.AllDirectories).Any(f => File.ReadAllText(f) is var x && (x.Contains(Id) || x.Contains("dummy-secret"))), false);
@@ -226,9 +235,57 @@ try
 finally { Directory.Delete(root, true); }
 
 async Task<bool> Fails(Func<Task> f) { try { await f(); return false; } catch (InvalidDataException) { return true; } }
-async Task<string> Names() => await http.GetStringAsync("http://localhost:5179/__dummy/names");
+async Task<string> AllNames() => await http.GetStringAsync("http://localhost:5179/__dummy/names");
+async Task<string> Names() => string.Join("\n", (await AllNames()).Split('\n').Where(n => !n.StartsWith("nokori-backup-")));
 string Titles(Store x) => string.Join(",", x.Items.Where(i => !i.Deleted).Select(i => i.Title).Order(StringComparer.Ordinal));
 Item Memo(string id, string title) => new() { Id = id, IsMemo = true, Title = title, CreatedAt = 1 };
+async Task BackupTests()
+{
+    await Ctl("reset");
+    var (a, b) = (Open("k1"), Open("k2"));
+    async Task<int> Count() => (await AllNames()).Split('\n').Count(n => n.StartsWith("nokori-backup-"));
+    async Task Save(Store x, string title)
+    {
+        x.Put(Memo("a", title));
+        await x.SyncAsync();
+    }
+    foreach (var (x, name) in new[] { (a, "太郎"), (b, "花子") })
+    {
+        x.ConfirmNew = _ => Task.FromResult(true);
+        await Login(x);
+        x.SetUser(name, "backup-pass-1");
+        await x.SyncAsync();
+    }
+    Eq("登録しただけではバックアップしない", (await a.ListBackupsAsync()).Count, 0);
+    await Save(a, "1");
+    await a.SyncAsync();
+    Eq("変更がなければ増えない", await Count(), 1);
+    foreach (var i in Enumerable.Range(2, 4)) await Save(a, $"{i}");
+    async Task<string> History(Store x) => string.Join(",", (await x.ListBackupsAsync()).Select(l => string.Concat(l.Items.Where(i => !i.Deleted).Select(i => i.Title))));
+    Eq("一つ前の内容が、新しい順に残る", await History(a), "4,3,2,1,");
+    await Save(b, "花");
+    Eq("人ごとに分かれる", (await History(b), await History(a)), ("", "4,3,2,1,"));
+    foreach (var i in Enumerable.Range(6, 7)) await Save(a, $"{i}");
+    Eq("10個を超えたら古いものから消える", (await History(a), await Count()), ("11,10,9,8,7,6,5,4,3,2", 11));
+    var dump = await Dump();
+    Eq("バックアップは暗号化され、鍵を含まない", dump.Split("\"salt\"").Length - 1, 2);
+    var target = (await a.ListBackupsAsync())[4];
+    a.Put(Memo("x", "増えた"));
+    Eq("保存前は復旧しない", Throws(() => a.Restore(target)), "InvalidDataException");
+    await a.SyncAsync();
+    a.Restore(target);
+    await a.SyncAsync();
+    var d = Open("k3");
+    await Login(d);
+    d.SetUser("太郎", "backup-pass-1");
+    await d.SyncAsync();
+    Eq("復旧した内容が他の端末にも届く", (Titles(a), Titles(d), a.State), ("7", "7", SyncState.Saved));
+    Eq("復旧する前の内容にも戻せる", Titles2((await d.ListBackupsAsync())[0]), "12,増えた");
+    var tool = new ResetTool(a.Auth, new Drive(http, Endpoints.Dummy));
+    await tool.ResetAsync("太郎", "backup-pass-2");
+    Eq("パスワードを初期化しても開ける", (await a.ListBackupsAsync()).Count, 10);
+}
+string Titles2(Backup x) => string.Join(",", x.Items.Where(i => !i.Deleted).Select(i => i.Title).Order(StringComparer.Ordinal));
 async Task UserTests()
 {
     const string Taro = "taro-パスワード", Hana = "hana-pass-1";
