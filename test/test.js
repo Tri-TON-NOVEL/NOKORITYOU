@@ -1,6 +1,6 @@
 // serve.ps1 を起動して http://localhost:5178/__test/ を開くと実行される
 import { parseClientId } from '/js/clientid.js';
-import { activeStage, dueMemos, isValidDate, merge, movePin, parseData, parseUser, put, restoreChanges, timeLeft, togglePin, view, emptyData } from '/js/model.js';
+import { activeStage, dueMemos, goalIndex, goalLines, isValidDate, merge, movePin, parseData, parseUser, put, restoreChanges, timeLeft, togglePin, view, emptyData } from '/js/model.js';
 import { calendar, holidaysOf, parseHolidayCsv, toNum, toStr } from '/js/workdays.js';
 const out = [];
 const eq = (name, a, b) => out.push(`${JSON.stringify(a) === JSON.stringify(b) ? 'OK' : `NG 実際:${JSON.stringify(a)} 期待:${JSON.stringify(b)}`} ${name}`);
@@ -102,6 +102,14 @@ eq('日にちはなくてもよい', ['due' in memo({}), 'due' in memo({ due: '2
 eq('以前の版が日にちを落としても残る', [[memo({}), memo({ due: '2026-12-25' })], [memo({ due: '2026-12-25' }), memo({})]].map((l) => merge(l.map((x) => ({ version: 1, items: [x] })), 2).items[0].due), ['2026-12-25', '2026-12-25']);
 const dues = [['a', '2026-12-25'], ['b', '2026-12-24'], ['c', '2026-12-26'], ['d'], ['e', '2026-12-25', { done: true }]].map(([id, due, more]) => ({ ...memo({ due, ...more }), id }));
 eq('日にちになった未完了の備忘録', [dueMemos([...dues, { ...s, due: '2026-12-01' }], '2026-12-25').map((x) => x.id), dueMemos(dues, '2026-12-23').length], [['b', 'a'], 0]);
+// 目標
+const goals = (text, more) => parseData({ version: 1, items: [{ id: 'goals', type: 'goals', updatedAt: 1, text, ...more }] }).items;
+eq('目標の保存形式', JSON.stringify(goals('早起き\n歩く')), '[{"id":"goals","type":"goals","updatedAt":1,"text":"早起き\\n歩く"}]');
+const three = goalLines(goals(' 早起き \n\n歩く\r\n　\n読書'));
+eq('目標を1行ずつに分け、空の行を除く', [three, goalLines([]), goalLines(goals('x', { deleted: true }))], [['早起き', '歩く', '読書'], [], []]);
+eq('目標は毎日1行ずつ進み、最後まで行くと戻る', ['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01'].map((d) => goalIndex(three, d)), [2, 0, 1, 2]);
+eq('目標がなければ何も流さない', goalIndex([], '2026-12-29'), -1);
+eq('目標は予定や備忘録の一覧に出ない', ((x) => [x.schedules.length, x.open.length])(view({ version: 1, items: goals('x') }, now, at)), [0, 0]);
 // バックアップからの復旧
 const m2 = (id, title, updatedAt, more) => ({ ...memo({ title, updatedAt, ...more }), id });
 const old = [m2('a', '前', 1), m2('b', '同じ', 1), m2('c', '消した', 1), { id: 'd', type: 'memo', updatedAt: 1, deleted: true }];

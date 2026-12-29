@@ -15,7 +15,7 @@ public sealed record Stage(bool On, double Amount, bool Hours, bool Background, 
 /// <summary>予定・備忘録・設定・日ごとの休みなどのうちの1件。保存形式は Web 版（app/js/model.js）と同じ</summary>
 public sealed partial record Item
 {
-    static readonly string[] Types = ["schedule", "memo", "work", "dayoff", "prefs", "holidays"];
+    static readonly string[] Types = ["schedule", "memo", "work", "dayoff", "prefs", "holidays", "goals"];
     public static readonly string[] Sorts = ["title", "date", "total", "business", "office"];
 
     public required string Id { get; init; }
@@ -41,6 +41,8 @@ public sealed partial record Item
     public string Sort { get; init; } = "date"; // prefs
     public bool Desc { get; init; }          // prefs
     public DateOnly[] Days { get; init; } = []; // holidays: 公式CSVの1年分の祝日
+
+    public string Goals { get; init; } = ""; // goals: 1行に1つずつ書いた目標
 
     /// <summary>締め切りの日時。終日はその日の終わりまで</summary>
     public DateTime Deadline => Date.ToDateTime(Time ?? new TimeOnly(23, 59));
@@ -75,6 +77,11 @@ public sealed partial record Item
         if (Type == "holidays")
         {
             o["days"] = new JsonArray([.. Days.Select(d => (JsonNode)Text(d))]);
+            return o;
+        }
+        if (Type == "goals")
+        {
+            o["text"] = Goals;
             return o;
         }
         o["title"] = Title;
@@ -123,6 +130,7 @@ public sealed partial record Item
                 .OfType<DateOnly>().Where(d => id == $"holidays:{d.Year}").Distinct().Order().ToArray();
             return days.Length > 0 ? item with { Days = days } : null;
         }
+        if (type == "goals") return item with { Goals = Str(o, "text") ?? "" };
         item = item with
         {
             Title = Str(o, "title") ?? "", Note = Str(o, "note") ?? "",
@@ -270,6 +278,16 @@ public static class Model
     /// <summary>日にちになった（過ぎたものも含む）、未完了の備忘録。日にちの順</summary>
     public static List<Item> DueMemos(IEnumerable<Item> items, DateOnly today) =>
         [.. items.Where(i => i is { IsMemo: true, Deleted: false, Done: false } && i.Due <= today).OrderBy(i => i.Due).ThenBy(i => i.CreatedAt)];
+
+    public static string Goals(IEnumerable<Item> items) => items.FirstOrDefault(i => i is { Type: "goals", Deleted: false })?.Goals ?? "";
+
+    /// <summary>目標を1行ずつに分ける。空の行は除く</summary>
+    public static string[] GoalLines(IEnumerable<Item> items) =>
+        Goals(items).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>その日に流す目標が何行目か。毎日1行ずつ進み、最後まで行くと最初に戻る。Web 版と同じになる</summary>
+    public static int GoalIndex(string[] lines, DateOnly today) =>
+        lines.Length == 0 ? -1 : (today.DayNumber - new DateOnly(1970, 1, 1).DayNumber) % lines.Length;
 
     /// <summary>今日が締め切りの、時刻つきの予定の残り時間</summary>
     public static string TimeLeft(Item item, DateTime now)

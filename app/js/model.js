@@ -13,7 +13,7 @@ export function isValidDate(s) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
-const TYPES = ['schedule', 'memo', 'work', 'dayoff', 'prefs', 'holidays'];
+const TYPES = ['schedule', 'memo', 'work', 'dayoff', 'prefs', 'holidays', 'goals'];
 export const SORTS = ['title', 'date', 'total', 'business', 'office'];
 export const isValidTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
@@ -45,6 +45,8 @@ function cleanItem(x) {
       desc: Boolean(x.desc),
     };
   }
+  // 目標。1行に1つずつ書いた文章
+  if (base.type === 'goals') return { ...base, text: String(x.text ?? '') };
   // 公式CSVから取り込んだ、1年分の祝日
   if (base.type === 'holidays') {
     const year = x.id.slice('holidays:'.length);
@@ -189,6 +191,13 @@ export function view(data, base, now) {
 export const dueMemos = (items, today) => items
   .filter((x) => x.type === 'memo' && !x.deleted && !x.done && x.due && x.due <= today)
   .sort((a, b) => a.due.localeCompare(b.due) || a.createdAt - b.createdAt);
+
+export const GOALS = { id: 'goals', type: 'goals', text: '' };
+export const goalsOf = (items) => items.find((x) => x.type === 'goals' && !x.deleted) ?? GOALS;
+/** 目標を1行ずつに分ける。空の行は除く */
+export const goalLines = (items) => goalsOf(items).text.split('\n').map((s) => s.trim()).filter(Boolean);
+/** その日に流す目標が何行目か。毎日1行ずつ進み、最後まで行くと最初に戻る。どの端末でも同じになる */
+export const goalIndex = (lines, today) => (lines.length ? toNum(today) % lines.length : -1);
 
 /** 今日が締め切りの、時刻つきの予定の残り時間 */
 export function timeLeft(item, now) {

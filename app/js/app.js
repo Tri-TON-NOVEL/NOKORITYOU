@@ -1,4 +1,4 @@
-import { dueMemos, movePin, parseUser, passwordError, restoreChanges, timeLeft, togglePin, view } from './model.js';
+import { GOALS, dueMemos, goalIndex, goalLines, goalsOf, movePin, parseUser, passwordError, restoreChanges, timeLeft, togglePin, view } from './model.js';
 import { PREFS, calendar, dayoffId, parseHolidayCsv, toNum, toStr, weekdayOf } from './workdays.js';
 import { parseClientId } from './clientid.js';
 import * as auth from './auth.js';
@@ -278,6 +278,7 @@ function render() {
   $('pace').value = String(v.prefs.pace);
   $('include').checked = v.prefs.include;
   $('formula').textContent = `出社は、土日祝・会社休日・有休を除いた日数 × 週${v.prefs.pace}日 ÷ 5 の概算です。${v.prefs.include ? 'どの日数も、基準日を含めています。' : ''}「暫定」は、祝日がまだ公表されていない年です。`;
+  renderGoals();
   $('open').hidden = !v.open.length;
   $('memoEmpty').hidden = v.open.length > 0;
 
@@ -301,6 +302,45 @@ function render() {
   $('logout').disabled = $('syncBtn').disabled;
   $('logout').title = auth.getEmail() ?? '';
 }
+
+// ---- 目標。1日1行ずつ、電光掲示板のように右から左へ流す ----
+function renderGoals() {
+  const lines = goalLines(store.getData().items);
+  const now = goalIndex(lines, todayText());
+  $('goalList').replaceChildren(...lines.map((text, i) => {
+    const li = el('li', '', el('span', 'body', text));
+    if (i === now) {
+      li.classList.add('current');
+      li.append(el('span', 'tag', '今日'));
+    }
+    return li;
+  }));
+  $('goalList').hidden = $('goalsHint').hidden = !lines.length;
+  $('goalsEmpty').hidden = lines.length > 0;
+  const motto = lines[now] ?? '';
+  if ($('motto').textContent === motto) return; // 描き直すたびに、流れが最初に戻らないようにする
+  $('motto').textContent = motto;
+  $('board').setAttribute('aria-label', `今日の目標：${motto}`);
+  $('board').hidden = !motto;
+}
+
+// 文の長さや画面の幅が変わっても、流れる速さは同じにする
+const pace = new ResizeObserver(() => {
+  $('motto').style.animationDuration = `${Math.max(1, $('motto').offsetWidth / 90)}s`;
+});
+pace.observe($('motto'));
+
+$('editGoals').addEventListener('click', () => {
+  $('goalsForm').elements.text.value = goalsOf(store.getData().items).text;
+  $('goalsEditor').showModal();
+});
+$('goalsCancel').addEventListener('click', () => $('goalsEditor').close());
+$('goalsForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('goalsForm').elements.text.value.trim();
+  $('goalsEditor').close();
+  if (text !== goalsOf(store.getData().items).text) store.save({ ...GOALS, text });
+});
 
 const F = form.elements;
 const STAGES = [[7, false], [1, false], [3, true]].map(([amount, hours]) => ({ on: false, amount, hours, bg: true, color: '#ffe0b2' }));
@@ -426,12 +466,16 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && selection && !document.querySelector('dialog[open]')) select(null);
 });
 
+const narrow = matchMedia('(max-width: 759px)');
 function showTab(name) {
-  if (selection && selection.type !== name && matchMedia('(max-width: 759px)').matches) select(null);
+  if (selection && selection.type !== name && (narrow.matches || name === 'goals')) select(null);
   document.body.dataset.tab = name;
-  for (const b of document.querySelectorAll('[data-show]')) b.setAttribute('aria-pressed', String(b.dataset.show === name));
+  // 広い画面では、スケジュールと備忘録を1つのタブに並べて出す
+  const on = !narrow.matches && name === 'memo' ? 'schedule' : name;
+  for (const b of document.querySelectorAll('[data-show]')) b.setAttribute('aria-pressed', String(b.dataset.show === on));
   localStorage.setItem('nokori.tab', name);
 }
+narrow.addEventListener('change', () => showTab(document.body.dataset.tab));
 for (const b of document.querySelectorAll('[data-show]')) b.addEventListener('click', () => showTab(b.dataset.show));
 
 // ---- 基準日 ----

@@ -76,7 +76,8 @@ if (args.Contains("--seed"))
         new Item { Id = "c1", Title = "見積もり提出", Date = t.AddDays(3), Stages = [Mark(7, "#ffe0b2")], CreatedAt = 1 },
         new Item { Id = "c2", Title = "濃い背景", Date = t.AddDays(4), Stages = [Mark(7, "#1a3a6b")], CreatedAt = 1 },
         new Item { Id = "c3", Title = "文字の色", Date = t.AddDays(5), Stages = [Mark(7, "#c2185b", false)], CreatedAt = 1 },
-        new Item { Id = WorkDays.DayoffId(t.AddDays(7)), Type = "dayoff", Date = t.AddDays(7), Kind = "paid" });
+        new Item { Id = WorkDays.DayoffId(t.AddDays(7)), Type = "dayoff", Date = t.AddDays(7), Kind = "paid" },
+        new Item { Id = "goals", Type = "goals", Goals = "早寝早起き\n毎日30分歩く\nあせらず、くらべず、あきらめず" });
     await st.SyncAsync();
     st.ConfirmNew = _ => Task.FromResult(true);
     st.SetUser("太郎", "taro-pass-1");
@@ -129,6 +130,15 @@ Eq("日にちはなくてもよい", Model.Parse($"{{\"version\":1,\"items\":[{D
 Eq("以前の版が日にちを落としても残る", (Model.Merge([[Due("m", null)], [Due("m", "2026-12-25")]], 2)[0].Due, Model.Merge([[Due("m", "2026-12-25")], [Due("m", null)]], 2)[0].Due), (new DateOnly(2026, 12, 25), new DateOnly(2026, 12, 25)));
 Item[] dues = [Due("a", "2026-12-25"), Due("b", "2026-12-24"), Due("c", "2026-12-26"), Due("d", null), Due("e", "2026-12-25", true)];
 Eq("日にちになった未完了の備忘録", (string.Concat(Model.DueMemos([.. dues, s], new(2026, 12, 25)).Select(i => i.Id)), Model.DueMemos(dues, new(2026, 12, 23)).Count), ("ba", 0));
+// 目標（期待値は Web 版の test.js と同じ）
+Item Goal(string text) => new() { Id = "goals", Type = "goals", UpdatedAt = 1, Goals = text };
+const string GoalJson = "[{\"id\":\"goals\",\"type\":\"goals\",\"updatedAt\":1,\"text\":\"早起き\\n歩く\"}]";
+Eq("目標の保存形式", Items(Goal("早起き\n歩く")), GoalJson);
+Eq("目標を読む", Items([.. Model.Parse($"{{\"version\":1,\"items\":{GoalJson}}}")]), GoalJson);
+var three = Model.GoalLines([Goal(" 早起き \n\n歩く\r\n　\n読書")]);
+Eq("目標を1行ずつに分け、空の行を除く", (string.Join(",", three), Model.GoalLines([]).Length, Model.GoalLines([Goal("x") with { Deleted = true }]).Length), ("早起き,歩く,読書", 0, 0));
+Eq("目標は毎日1行ずつ進み、最後まで行くと戻る", string.Concat(Enumerable.Range(0, 4).Select(i => Model.GoalIndex(three, new DateOnly(2026, 12, 29).AddDays(i)))), "2012");
+Eq("目標がなければ何も流さない", Model.GoalIndex([], new(2026, 12, 29)), -1);
 // バックアップからの復旧（期待値は Web 版の test.js と同じ）
 Item M2(string id, string title, long updated, bool deleted = false) => Due(id, null) with { Title = title, UpdatedAt = updated, Deleted = deleted };
 Item[] old = [M2("a", "前", 1), M2("b", "同じ", 1), M2("c", "消した", 1), M2("d", "", 1, true)];

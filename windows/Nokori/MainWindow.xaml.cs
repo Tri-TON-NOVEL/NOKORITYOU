@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Nokori.Core;
 
@@ -87,6 +88,9 @@ public sealed class Row(Item item, DayCount count, int official, bool picking, b
     public Visibility CountVisibility => Listed ? Visibility.Visible : Visibility.Collapsed;
     public Visibility NoteVisibility => item.Note == "" ? Visibility.Collapsed : Visibility.Visible;
 }
+
+/// <summary>目標の1行。Tag は今日の目標だけに付く</summary>
+public sealed record GoalRow(string Text, string Tag);
 
 public partial class MainWindow : Window
 {
@@ -177,6 +181,55 @@ public partial class MainWindow : Window
         if (BaseBox.SelectedDate is { } d) SetBase(DateOnly.FromDateTime(d));
     }
     void BaseToday_Click(object s, RoutedEventArgs e) => SetBase(null);
+
+    // ---- 目標。1日1行ずつ、電光掲示板のように右から左へ流す ----
+
+    Storyboard? flow;
+
+    void Tab_Checked(object s, RoutedEventArgs e)
+    {
+        if (!IsInitialized) return; // 画面を組み立てている途中
+        if (s == GoalsTab && picking is not null) SetPicking(null);
+        GoalsView.Visibility = Show(s == GoalsTab);
+        HomeView.Visibility = Show(s == HomeTab);
+    }
+
+    void EditGoals_Click(object s, RoutedEventArgs e)
+    {
+        var w = new GoalsWindow(Model.Goals(store.Items)) { Owner = this };
+        if (w.ShowDialog() == true && w.Result != Model.Goals(store.Items)) store.Put(new Item { Id = "goals", Type = "goals", Goals = w.Result });
+    }
+
+    void RenderGoals()
+    {
+        var lines = Model.GoalLines(store.Items);
+        var now = Model.GoalIndex(lines, Today);
+        GoalList.ItemsSource = lines.Select((text, i) => new GoalRow(text, i == now ? "　今日" : "")).ToList();
+        GoalsHint.Text = lines.Length > 0 ? "毎日1行ずつ順番に、画面の上に流れます。" : "目標はまだありません。1行に1つずつ書くと、毎日1行ずつ、画面の上に流れます。";
+        Board.Visibility = Show(lines.Length > 0);
+        // 同じ文なら大きさが変わらず、流れは最初に戻らない
+        Motto.Text = lines.Length > 0 ? lines[now] : "";
+        System.Windows.Automation.AutomationProperties.SetName(Motto, $"今日の目標：{Motto.Text}");
+    }
+
+    /// <summary>右の端の外から左の端の外まで流す。文の長さや画面の幅が変わっても、速さは同じにする</summary>
+    void Lane_SizeChanged(object s, SizeChangedEventArgs e)
+    {
+        flow?.Remove(this);
+        flow = null;
+        var (lane, text) = (Lane.ActualWidth, Motto.ActualWidth);
+        if (lane <= 0 || text <= 0) return;
+        // Windows の設定でアニメーションを切っている時は、流さずに出す
+        MottoMove.X = Math.Max(12, (lane - text) / 2);
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var move = new DoubleAnimation(lane, -text, TimeSpan.FromSeconds((lane + text) / 90)) { RepeatBehavior = RepeatBehavior.Forever };
+        Storyboard.SetTargetName(move, nameof(MottoMove));
+        Storyboard.SetTargetProperty(move, new(TranslateTransform.XProperty));
+        flow = new Storyboard { Children = { move } };
+        flow.Begin(this, true);
+    }
+    void Board_Enter(object s, MouseEventArgs e) => flow?.Pause(this);
+    void Board_Leave(object s, MouseEventArgs e) => flow?.Resume(this);
 
     // ---- 数え方と並べ替え ----
 
@@ -285,6 +338,7 @@ public partial class MainWindow : Window
         BaseBox.SelectedDate = basis.ToDateTime(TimeOnly.MinValue);
         BaseToday.IsEnabled = fixedBase is not null;
         RenderColumns(cal.Prefs);
+        RenderGoals();
         Formula.Text = $"出社は、土日祝・会社休日・有休を除いた日数 × 週{cal.Prefs.Pace}日 ÷ 5 の概算です。{(cal.Prefs.Include ? "どの日数も、基準日を含めています。" : "")}「暫定」は、祝日がまだ公表されていない年です。";
         TodayText.Text = DateTime.Now.ToString("M月d日 dddd", new CultureInfo("ja-JP"));
         Row Make(Item i) => new(i, i.IsMemo ? default : cal.Count(basis, i.Date), cal.Official, picking == i.IsMemo, selected.Contains(i.Id));

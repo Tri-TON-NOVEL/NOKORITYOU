@@ -28,9 +28,12 @@
 
 <p class="notice" id="notice" hidden></p>
 
+<div class="board" id="board" role="img" hidden><span id="motto"></span></div>
+
 <nav class="tabs" aria-label="表示の切り替え">
-  <button type="button" data-show="schedule">スケジュール</button>
+  <button type="button" data-show="schedule">スケジュール<span class="wide">・備忘録</span></button>
   <button type="button" data-show="memo">備忘録</button>
+  <button type="button" data-show="goals">目標</button>
 </nav>
 
 <main>
@@ -79,7 +82,29 @@
     <p class="empty" id="memoEmpty">未完了の備忘録はありません。用事を書き留めておけます。日にちを付けると、その日に知らせます。</p>
     <details id="doneBox" open><summary>完了 <span id="doneCount"></span></summary><ul class="list" id="done"></ul></details>
   </section>
+
+  <section id="goals" aria-labelledby="h-goals">
+    <div class="head">
+      <h2 id="h-goals">目標</h2>
+      <button type="button" class="btn primary" id="editGoals">目標を編集</button>
+    </div>
+    <ol class="list" id="goalList"></ol>
+    <p class="empty" id="goalsEmpty">目標はまだありません。1行に1つずつ書くと、毎日1行ずつ、画面の上に流れます。</p>
+    <p class="hint" id="goalsHint">毎日1行ずつ順番に、画面の上に流れます。</p>
+  </section>
 </main>
+
+<dialog id="goalsEditor" aria-labelledby="goalsTitle">
+  <form id="goalsForm" method="dialog">
+    <h2 id="goalsTitle">目標を編集</h2>
+    <label>1行に1つずつ書きます<textarea name="text" rows="10" maxlength="5000"></textarea></label>
+    <div class="actions">
+      <span class="gap"></span>
+      <button type="button" class="btn" id="goalsCancel">キャンセル</button>
+      <button type="submit" class="btn primary">保存</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="editor" aria-labelledby="editorTitle">
   <form id="form" method="dialog">
