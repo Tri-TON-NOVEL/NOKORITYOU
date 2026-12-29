@@ -1,6 +1,6 @@
 // serve.ps1 を起動して http://localhost:5178/__test/ を開くと実行される
 import { parseClientId } from '/js/clientid.js';
-import { activeStage, dueMemos, goalLines, isValidDate, merge, movePin, parseData, parseUser, put, restoreChanges, timeLeft, togglePin, view, emptyData } from '/js/model.js';
+import { activeStage, dueMemos, goalLines, isValidDate, linkParts, merge, movePin, parseData, parseUser, put, restoreChanges, timeLeft, togglePin, view, emptyData } from '/js/model.js';
 import { calendar, holidaysOf, parseHolidayCsv, toNum, toStr } from '/js/workdays.js';
 const out = [];
 const eq = (name, a, b) => out.push(`${JSON.stringify(a) === JSON.stringify(b) ? 'OK' : `NG 実際:${JSON.stringify(a)} 期待:${JSON.stringify(b)}`} ${name}`);
@@ -108,6 +108,14 @@ eq('目標の保存形式', JSON.stringify(goals('早起き\n歩く')), '[{"id":
 const three = goalLines(goals(' 早起き \n\n歩く\r\n　\n読書'));
 eq('目標を1行ずつに分け、空の行を除く', [three, goalLines([]), goalLines(goals('x', { deleted: true }))], [['早起き', '歩く', '読書'], [], []]);
 eq('目標は予定や備忘録の一覧に出ない', ((x) => [x.schedules.length, x.open.length])(view({ version: 1, items: goals('x') }, now, at)), [0, 0]);
+// 文章の中のリンク。[ ] の中がリンク
+const links = (s) => linkParts(s).map((p) => (p.url ? `[${p.text}${p.url === p.text ? '' : `→${p.url}`}]` : p.text)).join('');
+eq('リンク：日本語の間のURL', links('資料はhttps://example.com/a?b=1&c=%E3%81%82#dを見る'), '資料は[https://example.com/a?b=1&c=%E3%81%82#d]を見る');
+eq('リンク：複数と改行', links('http://a.jp/\nHTTPS://B.jp 終わり'), '[http://a.jp/]\n[HTTPS://B.jp] 終わり');
+eq('リンク：wwwから始まる', links('www.example.com。'), '[www.example.com→https://www.example.com]。');
+eq('リンク：文の記号とかっこは除く', links('(https://a.jp/x). https://a.jp/w_(y), 「https://a.jp」'), '([https://a.jp/x]). [https://a.jp/w_(y)], 「[https://a.jp]」');
+eq('リンク：URLでないもの', links('javascript:alert(1) file:///c:/a https:// <b>x</b>'), 'javascript:alert(1) file:///c:/a https:// <b>x</b>');
+eq('リンク：空と、リンクなし', [linkParts(''), linkParts('歩く')], [[], [{ text: '歩く' }]]);
 // バックアップからの復旧
 const m2 = (id, title, updatedAt, more) => ({ ...memo({ title, updatedAt, ...more }), id });
 const old = [m2('a', '前', 1), m2('b', '同じ', 1), m2('c', '消した', 1), { id: 'd', type: 'memo', updatedAt: 1, deleted: true }];

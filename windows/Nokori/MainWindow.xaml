@@ -127,9 +127,9 @@
                   <TextBlock Grid.Column="2" Style="{StaticResource RowOffice}"><Run Text="{Binding Office, Mode=OneWay}" FontSize="21" FontWeight="SemiBold"/><Run Text=" 日" FontSize="12"/></TextBlock>
                 </Grid>
                 <StackPanel VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Item.Title}" Style="{StaticResource RowTitle}"/>
+                  <TextBlock local:Links.Text="{Binding Item.Title}" Style="{StaticResource RowTitle}"/>
                   <TextBlock Style="{StaticResource RowSub}" Visibility="{Binding DateVisibility}"><Run Text="{Binding DateText, Mode=OneWay}"/><Run Text="{Binding Tag, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
-                  <TextBlock Text="{Binding Item.Note}" Style="{StaticResource RowSub}" Visibility="{Binding NoteVisibility}"/>
+                  <TextBlock local:Links.Text="{Binding Item.Note}" Style="{StaticResource RowSub}" Visibility="{Binding NoteVisibility}"/>
                 </StackPanel>
               </DockPanel>
             </Button>
@@ -180,7 +180,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="8,12">
-                  <TextBlock TextWrapping="Wrap" Text="{Binding Mode=OneWay}"/>
+                  <TextBlock TextWrapping="Wrap" local:Links.Text="{Binding Mode=OneWay}"/>
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>

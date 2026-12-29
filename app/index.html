@@ -98,6 +98,7 @@
   <form id="goalsForm" method="dialog">
     <h2 id="goalsTitle">目標を編集</h2>
     <label>1行に1つずつ書きます<textarea name="text" rows="10" maxlength="5000"></textarea></label>
+    <div class="links" data-links="goalsForm.text" role="group" aria-label="目標の中のリンク" hidden></div>
     <div class="actions">
       <span class="gap"></span>
       <button type="button" class="btn" id="goalsCancel">キャンセル</button>
@@ -109,7 +110,8 @@
 <dialog id="editor" aria-labelledby="editorTitle">
   <form id="form" method="dialog">
     <h2 id="editorTitle"></h2>
-    <label>項目名<input name="title" required maxlength="100" autocomplete="off"></label>
+    <label>項目名<input name="title" required maxlength="500" autocomplete="off"></label>
+    <div class="links" data-links="form.title" role="group" aria-label="項目名の中のリンク" hidden></div>
     <div id="dateField" class="when">
       <label class="inline"><input type="checkbox" name="allDay">終日</label>
       <div class="pair"><label>締め切り日<input name="date" type="date" min="1900-01-01" max="9999-12-31"></label>
@@ -118,6 +120,7 @@
     <div id="dueField"><label>日にち（なくてもよい）<input name="due" type="date" min="1900-01-01" max="9999-12-31"></label>
       <p class="hint">入れると、その日にメッセージで知らせます。</p></div>
     <label>概要<textarea name="note" rows="4" maxlength="2000"></textarea></label>
+    <div class="links" data-links="form.note" role="group" aria-label="概要の中のリンク" hidden></div>
     <details id="stageBox"><summary>期日前の表示</summary>
       <p class="hint">締め切りが近づいたら色を変えます。いくつか当てはまる時は、締め切りに一番近い段階の色になります。</p>
       <div id="stages"></div>

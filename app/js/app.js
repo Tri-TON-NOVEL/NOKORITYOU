@@ -1,4 +1,4 @@
-import { GOALS, dueMemos, goalLines, goalsOf, movePin, parseUser, passwordError, restoreChanges, timeLeft, togglePin, view } from './model.js';
+import { GOALS, dueMemos, goalLines, goalsOf, linkParts, movePin, parseUser, passwordError, restoreChanges, timeLeft, togglePin, view } from './model.js';
 import { PREFS, calendar, dayoffId, parseHolidayCsv, toNum, toStr, weekdayOf } from './workdays.js';
 import { parseClientId } from './clientid.js';
 import * as auth from './auth.js';
@@ -25,6 +25,12 @@ function el(tag, className, ...children) {
   return e;
 }
 
+function link(text, url) {
+  return Object.assign(el('a', '', text), { href: url, target: '_blank', rel: 'noopener noreferrer', title: url });
+}
+/** 文章の中のURLをリンクにする */
+const linked = (text) => linkParts(text).map((p) => (p.url ? link(p.text, p.url) : p.text));
+
 const pad = (n) => String(n).padStart(2, '0');
 /** 端末の現地時刻 "YYYY-MM-DDTHH:MM" */
 const nowText = () => {
@@ -43,8 +49,9 @@ function counts(item) {
     el('small', 'numName', name), el('b', '', item[key] === null ? '—' : item[key].toLocaleString('ja-JP')), '日')));
 }
 
-function rowBody(item) {
-  const body = el('span', 'body', el('span', 'title', item.title));
+function rowBody(item, links = true) {
+  const text = links ? linked : (s) => [s];
+  const body = el('span', 'body', el('span', 'title', ...text(item.title)));
   if (item.date) {
     const when = el('span', 'date', fmtDate(item.date) + (item.time ? ` ${item.time}` : ''));
     const tag = (text, name) => when.append(el('span', `tag ${name}`, text));
@@ -60,13 +67,14 @@ function rowBody(item) {
     if (!item.done && item.due <= todayText()) when.append(el('span', 'tag expired', item.due === todayText() ? '今日' : '期限経過'));
     body.append(when);
   }
-  if (item.note) body.append(el('span', 'note', item.note));
+  if (item.note) body.append(el('span', 'note', ...text(item.note)));
   return body;
 }
 
 function row(item) {
   const picking = selection?.type === item.type;
-  const btn = el('button', 'row');
+  // ボタンの中にはリンクを置けないので、行の全体に透明なボタンを重ね、リンクだけをその上に出す
+  const btn = el('button', 'cover');
   btn.type = 'button';
   btn.dataset.id = item.id;
   const li = el('li');
@@ -90,10 +98,10 @@ function row(item) {
   }
   li.append(el('label', 'check', box));
   if (item.done) li.classList.add('finished');
-  btn.append(rowBody(item));
+  const face = el('div', 'row', btn, rowBody(item, !picking));
   if (item.type === 'schedule' && !item.done) {
     if (!picking) li.append(star(item));
-    btn.append(counts(item));
+    face.append(counts(item));
     if (item.pin !== undefined) li.dataset.pin = item.id;
     if (item.stage) {
       li.classList.add(item.stage.bg ? 'mark-bg' : 'mark-text');
@@ -101,7 +109,10 @@ function row(item) {
       li.style.setProperty('--mark-ink', inkFor(item.stage.color));
     }
   }
-  li.append(btn);
+  const names = [...face.children].slice(1);
+  names.forEach((x, i) => { x.id = `row${i}-${item.id}`; });
+  btn.setAttribute('aria-labelledby', names.map((x) => x.id).join(' '));
+  li.append(face);
   return li;
 }
 
@@ -313,7 +324,7 @@ function renderGoals() {
   const lines = goalLines(store.getData().items);
   if (lines.join('\n') === mottos?.join('\n')) return; // 描き直すたびに、流れが最初に戻らないようにする
   mottos = lines;
-  $('goalList').replaceChildren(...lines.map((text) => el('li', '', el('span', 'body', text))));
+  $('goalList').replaceChildren(...lines.map((text) => el('li', '', el('span', 'body', ...linked(text)))));
   $('goalList').hidden = $('goalsHint').hidden = $('board').hidden = !lines.length;
   $('goalsEmpty').hidden = lines.length > 0;
   $('board').setAttribute('aria-label', `目標：${lines.join('、')}`);
@@ -325,7 +336,8 @@ function playMotto(index) {
   flow?.cancel();
   flow = null;
   mottoAt = index;
-  $('motto').textContent = mottos?.[index] ?? '';
+  $('motto').replaceChildren(...linked(mottos?.[index] ?? ''));
+  for (const a of $('motto').children) a.tabIndex = -1; // キーボードでは、目標タブの一覧から開く
   if (!mottos?.length) return;
   // 文の長さが違っても、流れる速さは同じにする。動きを減らす設定の時は、止めたまま6秒ずつ出す
   flow = still.matches
@@ -345,8 +357,22 @@ still.addEventListener('change', () => playMotto(mottoAt));
 $('board').addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') flow?.pause(); });
 $('board').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') flow?.play(); });
 
+/** 入力欄の中ではリンクを押せないので、入っているURLを欄の下に並べる */
+function listLinks(input) {
+  const urls = new Set(linkParts(input.value).flatMap((p) => p.url ?? []));
+  const box = document.querySelector(`[data-links="${input.form.id}.${input.name}"]`);
+  box.replaceChildren(...[...urls].map((url) => link(url, url)));
+  box.hidden = !urls.size;
+}
+for (const box of document.querySelectorAll('[data-links]')) {
+  const [id, name] = box.dataset.links.split('.');
+  const input = $(id).elements[name];
+  input.addEventListener('input', () => listLinks(input));
+}
+
 $('editGoals').addEventListener('click', () => {
   $('goalsForm').elements.text.value = goalsOf(store.getData().items).text;
+  listLinks($('goalsForm').elements.text);
   $('goalsEditor').showModal();
 });
 $('goalsCancel').addEventListener('click', () => $('goalsEditor').close());
@@ -410,6 +436,8 @@ function openEditor(type, item) {
   F.date.value = schedule ? item?.date ?? baseDate() : '';
   F.time.value = item?.time ?? '';
   F.note.value = item?.note ?? '';
+  listLinks(F.title);
+  listLinks(F.note);
   setAllDay(!schedule || !item?.time);
   STAGES.map((s, i) => item?.stages?.[i] ?? s).forEach((s, i) => {
     F[`on${i}`].checked = s.on;

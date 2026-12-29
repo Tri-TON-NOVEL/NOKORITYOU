@@ -285,6 +285,28 @@ public static class Model
     public static string[] GoalLines(IEnumerable<Item> items) =>
         Goals(items).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
+    static readonly Regex UrlText = new(@"(?:\bhttps?://|\bwww\.)[a-z0-9][!#-;=?-_a-~]*", RegexOptions.ECMAScript | RegexOptions.IgnoreCase);
+
+    /// <summary>文章を、URLのところとそれ以外に分ける。URLのところだけ Url が付く</summary>
+    public static List<(string Text, string? Url)> LinkParts(string text)
+    {
+        List<(string, string?)> parts = [];
+        var end = 0;
+        foreach (Match m in UrlText.Matches(text))
+        {
+            var s = m.Value;
+            // 文の終わりの記号や、文のほうのかっこは、URLに含めない
+            while (s.Length > 0 && (".,;:!?'".Contains(s[^1]) || s[^1] == ')' && s.Count(c => c == ')') > s.Count(c => c == '('))) s = s[..^1];
+            var url = s.StartsWith("www", StringComparison.OrdinalIgnoreCase) ? "https://" + s : s;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out _)) continue;
+            if (m.Index > end) parts.Add((text[end..m.Index], null));
+            parts.Add((s, url));
+            end = m.Index + s.Length;
+        }
+        if (end < text.Length) parts.Add((text[end..], null));
+        return parts;
+    }
+
     /// <summary>今日が締め切りの、時刻つきの予定の残り時間</summary>
     public static string TimeLeft(Item item, DateTime now)
     {

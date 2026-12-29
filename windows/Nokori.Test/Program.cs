@@ -77,7 +77,10 @@ if (args.Contains("--seed"))
         new Item { Id = "c2", Title = "濃い背景", Date = t.AddDays(4), Stages = [Mark(7, "#1a3a6b")], CreatedAt = 1 },
         new Item { Id = "c3", Title = "文字の色", Date = t.AddDays(5), Stages = [Mark(7, "#c2185b", false)], CreatedAt = 1 },
         new Item { Id = WorkDays.DayoffId(t.AddDays(7)), Type = "dayoff", Date = t.AddDays(7), Kind = "paid" },
-        new Item { Id = "goals", Type = "goals", Goals = "早寝早起き\n毎日30分歩く\nあせらず、くらべず、あきらめず" });
+        new Item { Id = "goals", Type = "goals", Goals = "早寝早起き\n毎日30分歩く http://localhost:5179/?goal\nあせらず、くらべず、あきらめず" },
+        new Item { Id = "l1", Title = "リンクの予定 http://localhost:5179/?title", Note = "資料はhttp://localhost:5179/?noteを見る", Date = t.AddDays(6), Stages = [Mark(7, "#1a3a6b")], CreatedAt = 1 },
+        new Item { Id = "l2", IsMemo = true, Title = "リンクの備忘録", Note = "地図 http://localhost:5179/?memo\nもう1つ www.example.com", CreatedAt = 1 },
+        new Item { Id = "l3", IsMemo = true, Done = true, Title = "済んだリンク http://localhost:5179/?done", CreatedAt = 1 });
     await st.SyncAsync();
     st.ConfirmNew = _ => Task.FromResult(true);
     st.SetUser("太郎", "taro-pass-1");
@@ -137,6 +140,14 @@ Eq("目標の保存形式", Items(Goal("早起き\n歩く")), GoalJson);
 Eq("目標を読む", Items([.. Model.Parse($"{{\"version\":1,\"items\":{GoalJson}}}")]), GoalJson);
 var three = Model.GoalLines([Goal(" 早起き \n\n歩く\r\n　\n読書")]);
 Eq("目標を1行ずつに分け、空の行を除く", (string.Join(",", three), Model.GoalLines([]).Length, Model.GoalLines([Goal("x") with { Deleted = true }]).Length), ("早起き,歩く,読書", 0, 0));
+// 文章の中のリンク（期待値は Web 版の test.js と同じ）
+string Links(string x) => string.Concat(Model.LinkParts(x).Select(p => p.Url is null ? p.Text : $"[{p.Text}{(p.Url == p.Text ? "" : $"→{p.Url}")}]"));
+Eq("リンク：日本語の間のURL", Links("資料はhttps://example.com/a?b=1&c=%E3%81%82#dを見る"), "資料は[https://example.com/a?b=1&c=%E3%81%82#d]を見る");
+Eq("リンク：複数と改行", Links("http://a.jp/\nHTTPS://B.jp 終わり"), "[http://a.jp/]\n[HTTPS://B.jp] 終わり");
+Eq("リンク：wwwから始まる", Links("www.example.com。"), "[www.example.com→https://www.example.com]。");
+Eq("リンク：文の記号とかっこは除く", Links("(https://a.jp/x). https://a.jp/w_(y), 「https://a.jp」"), "([https://a.jp/x]). [https://a.jp/w_(y)], 「[https://a.jp]」");
+Eq("リンク：URLでないもの", Links("javascript:alert(1) file:///c:/a https:// <b>x</b>"), "javascript:alert(1) file:///c:/a https:// <b>x</b>");
+Eq("リンク：空と、リンクなし", (Model.LinkParts("").Count, Links("歩く")), (0, "歩く"));
 // バックアップからの復旧（期待値は Web 版の test.js と同じ）
 Item M2(string id, string title, long updated, bool deleted = false) => Due(id, null) with { Title = title, UpdatedAt = updated, Deleted = deleted };
 Item[] old = [M2("a", "前", 1), M2("b", "同じ", 1), M2("c", "消した", 1), M2("d", "", 1, true)];

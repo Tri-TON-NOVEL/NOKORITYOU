@@ -197,6 +197,26 @@ export const goalsOf = (items) => items.find((x) => x.type === 'goals' && !x.del
 /** 目標を1行ずつに分ける。空の行は除く */
 export const goalLines = (items) => goalsOf(items).text.split('\n').map((s) => s.trim()).filter(Boolean);
 
+const URL_TEXT = /(?:\bhttps?:\/\/|\bwww\.)[a-z0-9][!#-;=?-_a-~]*/gi;
+
+/** 文章を、URLのところとそれ以外に分ける。URLのところだけ url が付く */
+export function linkParts(text) {
+  const parts = [];
+  let end = 0;
+  for (const m of text.matchAll(URL_TEXT)) {
+    let s = m[0];
+    // 文の終わりの記号や、文のほうのかっこは、URLに含めない
+    while (/[.,;:!?']$/.test(s) || (s.endsWith(')') && s.split(')').length > s.split('(').length)) s = s.slice(0, -1);
+    const url = /^www/i.test(s) ? `https://${s}` : s;
+    try { new URL(url); } catch { continue; }
+    if (m.index > end) parts.push({ text: text.slice(end, m.index) });
+    parts.push({ text: s, url });
+    end = m.index + s.length;
+  }
+  if (end < text.length) parts.push({ text: text.slice(end) });
+  return parts;
+}
+
 /** 今日が締め切りの、時刻つきの予定の残り時間 */
 export function timeLeft(item, now) {
   const min = minutesTo(item, now);

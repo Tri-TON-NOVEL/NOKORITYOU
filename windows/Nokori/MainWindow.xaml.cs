@@ -216,10 +216,11 @@ public partial class MainWindow : Window
         flow?.Remove(this);
         flow = null;
         mottoAt = index;
-        Motto.Text = mottos is { Length: > 0 } ? mottos[index] : "";
+        var line = mottos is { Length: > 0 } ? mottos[index] : "";
+        Links.SetText(Motto, line);
         Lane.UpdateLayout(); // 新しい文の幅を測る
         var (lane, text) = (Lane.ActualWidth, Motto.ActualWidth);
-        if (Motto.Text == "" || lane <= 0 || text <= 0) return; // 画面が出る前なら、大きさが決まった時に始める
+        if (line == "" || lane <= 0 || text <= 0) return; // 画面が出る前なら、大きさが決まった時に始める
         // 文の長さが違っても、速さは同じにする。Windows の設定でアニメーションを切っている時は、止めたまま6秒ずつ出す
         var rest = Math.Max(12, (lane - text) / 2);
         var move = SystemParameters.ClientAreaAnimation

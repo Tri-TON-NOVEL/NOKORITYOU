@@ -57,7 +57,15 @@ h2 { font-size: 18px; }
 .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .list li { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
 .row { flex: 1; min-width: 0; display: flex; gap: 20px; align-items: center; text-align: left; border: 0; background: none; padding: 14px 8px; }
+.row { position: relative; }
 .row:hover { background: var(--surface); }
+.cover { position: absolute; inset: 0; border: 0; padding: 0; background: none; }
+.body a, .links a { color: var(--accent); text-underline-offset: 3px; }
+.body a { position: relative; z-index: 1; }
+:is(.mark-bg, .mark-text) .body a, #motto a { color: inherit; }
+/* 入力欄の中のURL */
+.links { display: grid; gap: 2px; margin-top: -10px; max-height: 6.5em; overflow: auto; font-size: 14px; }
+.links a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 2px; }
 .body { flex: 1; min-width: 0; display: block; overflow-wrap: anywhere; }
 .title { display: block; font-weight: 600; }
 .date { display: block; font-size: 14px; color: var(--sub); }
