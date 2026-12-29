@@ -43,18 +43,14 @@ main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap:
 body[data-tab="goals"] :is(#schedule, #memo), body:not([data-tab="goals"]) #goals { display: none; }
 #goals { grid-column: 1 / -1; }
 #goalList li { gap: 12px; align-items: baseline; padding: 12px 8px; }
-#goalList .current { font-weight: 600; }
-#goalList .tag { color: var(--accent); }
 #goalsHint { padding: 12px 8px 0; }
 @media (min-width: 760px) { .tabs [data-show="memo"] { display: none; } }
 
 /* 電光掲示板。文字の左に画面の幅だけ空きを付け、自分の幅だけ左へ動かすと、右の端から出て左の端に消える */
 .board { overflow: hidden; background: #17130a; color: #ffb938; border-radius: 8px; margin-bottom: 12px; }
-#motto { display: inline-block; padding: 8px 0 8px 100%; white-space: nowrap; font-size: 22px; font-weight: 600; letter-spacing: .06em; vertical-align: top; animation: flow 15s linear infinite; }
-.board:hover #motto { animation-play-state: paused; }
-@keyframes flow { to { transform: translateX(-100%); } }
+#motto { display: inline-block; padding: 8px 0 8px 100%; white-space: nowrap; font-size: 22px; font-weight: 600; letter-spacing: .06em; vertical-align: top; }
 /* 端末で「視差効果を減らす」などにしている時は、流さずに出す */
-@media (prefers-reduced-motion: reduce) { #motto { animation: none; display: block; padding: 8px 16px; white-space: normal; text-align: center; } }
+@media (prefers-reduced-motion: reduce) { #motto { display: block; padding: 8px 16px; white-space: normal; text-align: center; } }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 h2 { font-size: 18px; }
 

@@ -285,10 +285,6 @@ public static class Model
     public static string[] GoalLines(IEnumerable<Item> items) =>
         Goals(items).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>その日に流す目標が何行目か。毎日1行ずつ進み、最後まで行くと最初に戻る。Web 版と同じになる</summary>
-    public static int GoalIndex(string[] lines, DateOnly today) =>
-        lines.Length == 0 ? -1 : (today.DayNumber - new DateOnly(1970, 1, 1).DayNumber) % lines.Length;
-
     /// <summary>今日が締め切りの、時刻つきの予定の残り時間</summary>
     public static string TimeLeft(Item item, DateTime now)
     {

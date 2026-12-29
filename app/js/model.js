@@ -196,8 +196,6 @@ export const GOALS = { id: 'goals', type: 'goals', text: '' };
 export const goalsOf = (items) => items.find((x) => x.type === 'goals' && !x.deleted) ?? GOALS;
 /** 目標を1行ずつに分ける。空の行は除く */
 export const goalLines = (items) => goalsOf(items).text.split('\n').map((s) => s.trim()).filter(Boolean);
-/** その日に流す目標が何行目か。毎日1行ずつ進み、最後まで行くと最初に戻る。どの端末でも同じになる */
-export const goalIndex = (lines, today) => (lines.length ? toNum(today) % lines.length : -1);
 
 /** 今日が締め切りの、時刻つきの予定の残り時間 */
 export function timeLeft(item, now) {

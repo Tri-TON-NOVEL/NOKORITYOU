@@ -152,11 +152,11 @@
       <TextBlock x:Name="UserText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,14,0" MaxWidth="240" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
 
-    <!-- 今日の目標。電光掲示板のように右から左へ流す -->
+    <!-- 目標。電光掲示板のように、1行ずつ順に右から左へ流す -->
     <Border x:Name="Board" Grid.Row="1" Background="#17130A" CornerRadius="6" Height="46" Margin="0,0,0,10" Visibility="Collapsed"
             MouseEnter="Board_Enter" MouseLeave="Board_Leave">
       <Canvas x:Name="Lane" ClipToBounds="True" SizeChanged="Lane_SizeChanged">
-        <TextBlock x:Name="Motto" Foreground="#FFB938" FontSize="22" FontWeight="SemiBold" Canvas.Top="7" SizeChanged="Lane_SizeChanged">
+        <TextBlock x:Name="Motto" Foreground="#FFB938" FontSize="22" FontWeight="SemiBold" Canvas.Top="7">
           <TextBlock.RenderTransform><TranslateTransform x:Name="MottoMove"/></TextBlock.RenderTransform>
         </TextBlock>
       </Canvas>
@@ -180,7 +180,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="8,12">
-                  <TextBlock TextWrapping="Wrap"><Run Text="{Binding Text, Mode=OneWay}"/><Run Text="{Binding Tag, Mode=OneWay}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/></TextBlock>
+                  <TextBlock TextWrapping="Wrap" Text="{Binding Mode=OneWay}"/>
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>

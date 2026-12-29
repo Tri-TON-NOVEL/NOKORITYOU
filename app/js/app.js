@@ -1,4 +1,4 @@
-import { GOALS, dueMemos, goalIndex, goalLines, goalsOf, movePin, parseUser, passwordError, restoreChanges, timeLeft, togglePin, view } from './model.js';
+import { GOALS, dueMemos, goalLines, goalsOf, movePin, parseUser, passwordError, restoreChanges, timeLeft, togglePin, view } from './model.js';
 import { PREFS, calendar, dayoffId, parseHolidayCsv, toNum, toStr, weekdayOf } from './workdays.js';
 import { parseClientId } from './clientid.js';
 import * as auth from './auth.js';
@@ -303,32 +303,47 @@ function render() {
   $('logout').title = auth.getEmail() ?? '';
 }
 
-// ---- 目標。1日1行ずつ、電光掲示板のように右から左へ流す ----
+// ---- 目標。電光掲示板のように、1行ずつ順に右から左へ流す ----
+let mottos = null; // まだ描いていない
+let mottoAt = 0;
+let flow = null;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
 function renderGoals() {
   const lines = goalLines(store.getData().items);
-  const now = goalIndex(lines, todayText());
-  $('goalList').replaceChildren(...lines.map((text, i) => {
-    const li = el('li', '', el('span', 'body', text));
-    if (i === now) {
-      li.classList.add('current');
-      li.append(el('span', 'tag', '今日'));
-    }
-    return li;
-  }));
-  $('goalList').hidden = $('goalsHint').hidden = !lines.length;
+  if (lines.join('\n') === mottos?.join('\n')) return; // 描き直すたびに、流れが最初に戻らないようにする
+  mottos = lines;
+  $('goalList').replaceChildren(...lines.map((text) => el('li', '', el('span', 'body', text))));
+  $('goalList').hidden = $('goalsHint').hidden = $('board').hidden = !lines.length;
   $('goalsEmpty').hidden = lines.length > 0;
-  const motto = lines[now] ?? '';
-  if ($('motto').textContent === motto) return; // 描き直すたびに、流れが最初に戻らないようにする
-  $('motto').textContent = motto;
-  $('board').setAttribute('aria-label', `今日の目標：${motto}`);
-  $('board').hidden = !motto;
+  $('board').setAttribute('aria-label', `目標：${lines.join('、')}`);
+  playMotto(0);
 }
 
-// 文の長さや画面の幅が変わっても、流れる速さは同じにする
-const pace = new ResizeObserver(() => {
-  $('motto').style.animationDuration = `${Math.max(1, $('motto').offsetWidth / 90)}s`;
-});
-pace.observe($('motto'));
+/** 1行を流し、左の端に消えたら次の行へ進む。最後の行の次は最初に戻る */
+function playMotto(index) {
+  flow?.cancel();
+  flow = null;
+  mottoAt = index;
+  $('motto').textContent = mottos?.[index] ?? '';
+  if (!mottos?.length) return;
+  // 文の長さが違っても、流れる速さは同じにする。動きを減らす設定の時は、止めたまま6秒ずつ出す
+  flow = still.matches
+    ? $('motto').animate([{ opacity: 1 }, { opacity: 1 }], 6000)
+    : $('motto').animate([{ transform: 'none' }, { transform: 'translateX(-100%)' }], Math.max(1000, ($('motto').offsetWidth / 90) * 1000));
+  flow.onfinish = () => playMotto((index + 1) % mottos.length);
+}
+
+let boardWidth = 0;
+new ResizeObserver(() => {
+  const width = $('board').offsetWidth;
+  if (width && boardWidth && width !== boardWidth) playMotto(mottoAt); // 画面の幅が変わったら、今の行を流し直す
+  boardWidth = width || boardWidth;
+}).observe($('board'));
+still.addEventListener('change', () => playMotto(mottoAt));
+// カーソルを合わせている間は止める
+$('board').addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') flow?.pause(); });
+$('board').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') flow?.play(); });
 
 $('editGoals').addEventListener('click', () => {
   $('goalsForm').elements.text.value = goalsOf(store.getData().items).text;

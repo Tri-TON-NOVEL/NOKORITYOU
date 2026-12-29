@@ -89,9 +89,6 @@ public sealed class Row(Item item, DayCount count, int official, bool picking, b
     public Visibility NoteVisibility => item.Note == "" ? Visibility.Collapsed : Visibility.Visible;
 }
 
-/// <summary>目標の1行。Tag は今日の目標だけに付く</summary>
-public sealed record GoalRow(string Text, string Tag);
-
 public partial class MainWindow : Window
 {
     readonly Store store;
@@ -182,9 +179,11 @@ public partial class MainWindow : Window
     }
     void BaseToday_Click(object s, RoutedEventArgs e) => SetBase(null);
 
-    // ---- 目標。1日1行ずつ、電光掲示板のように右から左へ流す ----
+    // ---- 目標。電光掲示板のように、1行ずつ順に右から左へ流す ----
 
     Storyboard? flow;
+    string[]? mottos;
+    int mottoAt;
 
     void Tab_Checked(object s, RoutedEventArgs e)
     {
@@ -203,30 +202,39 @@ public partial class MainWindow : Window
     void RenderGoals()
     {
         var lines = Model.GoalLines(store.Items);
-        var now = Model.GoalIndex(lines, Today);
-        GoalList.ItemsSource = lines.Select((text, i) => new GoalRow(text, i == now ? "　今日" : "")).ToList();
-        GoalsHint.Text = lines.Length > 0 ? "毎日1行ずつ順番に、画面の上に流れます。" : "目標はまだありません。1行に1つずつ書くと、毎日1行ずつ、画面の上に流れます。";
+        if (mottos is not null && lines.SequenceEqual(mottos)) return; // 描き直すたびに、流れが最初に戻らないようにする
+        mottos = lines;
+        GoalList.ItemsSource = lines;
+        GoalsHint.Text = lines.Length > 0 ? "上から1行ずつ順番に、画面の上に流れます。" : "目標はまだありません。1行に1つずつ書くと、画面の上に順番に流れます。";
         Board.Visibility = Show(lines.Length > 0);
-        // 同じ文なら大きさが変わらず、流れは最初に戻らない
-        Motto.Text = lines.Length > 0 ? lines[now] : "";
-        System.Windows.Automation.AutomationProperties.SetName(Motto, $"今日の目標：{Motto.Text}");
+        PlayMotto(0);
     }
 
-    /// <summary>右の端の外から左の端の外まで流す。文の長さや画面の幅が変わっても、速さは同じにする</summary>
-    void Lane_SizeChanged(object s, SizeChangedEventArgs e)
+    /// <summary>1行を右の端の外から左の端の外まで流し、消えたら次の行へ進む。最後の行の次は最初に戻る</summary>
+    void PlayMotto(int index)
     {
         flow?.Remove(this);
         flow = null;
+        mottoAt = index;
+        Motto.Text = mottos is { Length: > 0 } ? mottos[index] : "";
+        Lane.UpdateLayout(); // 新しい文の幅を測る
         var (lane, text) = (Lane.ActualWidth, Motto.ActualWidth);
-        if (lane <= 0 || text <= 0) return;
-        // Windows の設定でアニメーションを切っている時は、流さずに出す
-        MottoMove.X = Math.Max(12, (lane - text) / 2);
-        if (!SystemParameters.ClientAreaAnimation) return;
-        var move = new DoubleAnimation(lane, -text, TimeSpan.FromSeconds((lane + text) / 90)) { RepeatBehavior = RepeatBehavior.Forever };
+        if (Motto.Text == "" || lane <= 0 || text <= 0) return; // 画面が出る前なら、大きさが決まった時に始める
+        // 文の長さが違っても、速さは同じにする。Windows の設定でアニメーションを切っている時は、止めたまま6秒ずつ出す
+        var rest = Math.Max(12, (lane - text) / 2);
+        var move = SystemParameters.ClientAreaAnimation
+            ? new DoubleAnimation(lane, -text, TimeSpan.FromSeconds((lane + text) / 90))
+            : new DoubleAnimation(rest, rest, TimeSpan.FromSeconds(6));
         Storyboard.SetTargetName(move, nameof(MottoMove));
         Storyboard.SetTargetProperty(move, new(TranslateTransform.XProperty));
-        flow = new Storyboard { Children = { move } };
-        flow.Begin(this, true);
+        var current = flow = new Storyboard { Children = { move } };
+        current.Completed += (_, _) => { if (flow == current) PlayMotto((index + 1) % mottos!.Length); };
+        current.Begin(this, true);
+    }
+
+    void Lane_SizeChanged(object s, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) PlayMotto(mottoAt);
     }
     void Board_Enter(object s, MouseEventArgs e) => flow?.Pause(this);
     void Board_Leave(object s, MouseEventArgs e) => flow?.Resume(this);

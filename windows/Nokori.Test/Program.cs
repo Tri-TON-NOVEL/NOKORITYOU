@@ -137,8 +137,6 @@ Eq("目標の保存形式", Items(Goal("早起き\n歩く")), GoalJson);
 Eq("目標を読む", Items([.. Model.Parse($"{{\"version\":1,\"items\":{GoalJson}}}")]), GoalJson);
 var three = Model.GoalLines([Goal(" 早起き \n\n歩く\r\n　\n読書")]);
 Eq("目標を1行ずつに分け、空の行を除く", (string.Join(",", three), Model.GoalLines([]).Length, Model.GoalLines([Goal("x") with { Deleted = true }]).Length), ("早起き,歩く,読書", 0, 0));
-Eq("目標は毎日1行ずつ進み、最後まで行くと戻る", string.Concat(Enumerable.Range(0, 4).Select(i => Model.GoalIndex(three, new DateOnly(2026, 12, 29).AddDays(i)))), "2012");
-Eq("目標がなければ何も流さない", Model.GoalIndex([], new(2026, 12, 29)), -1);
 // バックアップからの復旧（期待値は Web 版の test.js と同じ）
 Item M2(string id, string title, long updated, bool deleted = false) => Due(id, null) with { Title = title, UpdatedAt = updated, Deleted = deleted };
 Item[] old = [M2("a", "前", 1), M2("b", "同じ", 1), M2("c", "消した", 1), M2("d", "", 1, true)];
