@@ -849,12 +849,37 @@ async function watchVersion() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
 }
 
+// ---- 起動時の再接続。ブラウザーがログイン画面を止めた時は、次にどこかを押した時に行う ----
+let connectOnPress = false;
+
+function connectAtStart() {
+  if (!auth.isConfigured() || !auth.getEmail() || auth.getToken()) return;
+  connectOnPress = true;
+  store.reconnect(true);
+}
+document.addEventListener('click', (e) => {
+  if (!connectOnPress) return;
+  if (auth.getToken()) connectOnPress = false;
+  // ログインや設定のボタンと、別の画面を開くリンクは、その動きを優先する
+  else if (store.getStatus().kind === 'login' && !e.target.closest('.sync button, #settings, a')) {
+    connectOnPress = false;
+    store.reconnect();
+  }
+});
+
 // 起動時・画面に戻った時に読み込み、離れる時に未保存があれば保存する
+let leftAt = Date.now();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     render();
     store.sync();
-  } else if (store.isDirty() && auth.getToken()) store.sync();
+    // スマホでは、開き直しても前の画面に戻るだけのことが多い。しばらく離れていたら起動と同じに扱う
+    // （ログイン画面を閉じて戻った時に、また開かないようにするため、すぐ戻った時は除く）
+    if (Date.now() - leftAt > 300000) connectAtStart();
+    return;
+  }
+  leftAt = Date.now();
+  if (store.isDirty() && auth.getToken()) store.sync();
 });
 addEventListener('online', () => store.sync());
 addEventListener('beforeunload', (e) => {
@@ -876,6 +901,7 @@ if (auth.isConfigured()) auth.prepare().catch(() => {}); // 失敗は押した�
 else notice('Googleとの連携が未設定です。「設定」から連携すると、クラウドに保存して他の端末でも使えます。');
 render();
 store.sync();
+connectAtStart();
 
 openFromLink();
 

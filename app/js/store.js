@@ -22,7 +22,8 @@ for (const k of Object.keys(localStorage)) {
 let owner = resolveOwner();
 let data = load(owner);
 let running = false;
-let connecting = 0; // 操作した時の再接続を始めた時刻。していなければ 0
+let connecting = 0; // 自動の再接続を始めた時刻。していなければ 0
+let unasked = false; // その再接続は、押した時ではなく起動時に始めた
 let again = false;
 let revision = 0;
 let epoch = 0; // ユーザーを切り替えるたびに増える
@@ -97,11 +98,13 @@ export function save(...items) {
 }
 
 /** 前にログインした端末で許可が切れていたら、もう一度許可を受け取って保存する。
- *  ログイン画面は押した直後にしか開けないので、操作の処理の中から待たずに呼ぶ。だめなら「再接続」ボタンが残る */
-async function reconnect() {
-  if (status.kind !== 'login' || !auth.getEmail() || isConnecting()) return;
+ *  ログイン画面は押した直後にしか開けないので、操作の処理の中から待たずに呼ぶ。だめなら「再接続」ボタンが残る。
+ *  atStart: 起動時に、何も押されていないのに呼ぶ時。ブラウザーに止められて返事が来ないことがあるので、後で押された時の再接続を優先する */
+export async function reconnect(atStart = false) {
+  if (status.kind !== 'login' || !auth.getEmail() || (isConnecting() && !unasked)) return;
   const started = Date.now();
   connecting = started;
+  unasked = atStart;
   try {
     await auth.login();
   } catch (e) {
