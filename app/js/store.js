@@ -22,6 +22,7 @@ for (const k of Object.keys(localStorage)) {
 let owner = resolveOwner();
 let data = load(owner);
 let running = false;
+let connecting = 0; // 操作した時の再接続を始めた時刻。していなければ 0
 let again = false;
 let revision = 0;
 let epoch = 0; // ユーザーを切り替えるたびに増える
@@ -73,7 +74,9 @@ export const getUsers = () => users;
 export const isDirty = () => dirty(owner);
 /** この端末で使った全員のうち、未保存の変更が残っている人がいるか */
 export const hasUnsaved = () => Object.keys(localStorage).some((k) => k.startsWith(dirtyKey('')));
-export const isSyncing = () => running;
+/** 再接続の返事が来ないまま（画面が閉じられたなど）なら、1分で待つのをやめる */
+const isConnecting = () => Date.now() - connecting < 60000;
+export const isSyncing = () => running || isConnecting();
 
 /** onChange: 再描画、onUpdate: 他の端末の更新を取り込むか尋ねる（件数を受け取り、真偽を返す）、
  *  onNew: その名前にまだパスワードがない時、新しく登録するか尋ねる（名前を受け取り、真偽を返す） */
@@ -89,6 +92,24 @@ export function save(...items) {
   localStorage.setItem(dirtyKey(owner), '1');
   persist();
   notify();
+  sync();
+  reconnect();
+}
+
+/** 前にログインした端末で許可が切れていたら、もう一度許可を受け取って保存する。
+ *  ログイン画面は押した直後にしか開けないので、操作の処理の中から待たずに呼ぶ。だめなら「再接続」ボタンが残る */
+async function reconnect() {
+  if (status.kind !== 'login' || !auth.getEmail() || isConnecting()) return;
+  const started = Date.now();
+  connecting = started;
+  try {
+    await auth.login();
+  } catch (e) {
+    console.warn(e);
+    return;
+  } finally {
+    if (connecting === started) connecting = 0;
+  }
   sync();
 }
 
